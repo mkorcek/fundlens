@@ -68,7 +68,8 @@ python3 -m venv .venv
 1. Download a quarterly data set from the
    [SEC Form N-PORT data sets page](https://www.sec.gov/data-research/sec-markets-data/form-n-port-data-sets)
    and extract it to `data/raw/<quarter>/`, or point `raw_dir` at the folder in
-   `fundlens.local.toml` (copy `fundlens.local.toml.example`).
+   `fundlens.local.yaml` (copy `fundlens.local.yaml.example`). Environments (`dev` on DuckDB,
+   `prod` on Databricks) are defined in `fundlens.yaml`; `--env` picks one, `dev` by default.
 2. Save https://www.sec.gov/files/company_tickers_mf.json from a browser as
    `data/reference/company_tickers_mf.json` (the SEC blocks scripts without a User-Agent).
 3. Build and run:

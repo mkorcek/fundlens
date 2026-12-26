@@ -1,0 +1,23 @@
+# FundLens environments. Committed to git, so no secrets and no workspace addresses here.
+#   dev:  runs on this machine with DuckDB (data/nport.duckdb).
+#   prod: runs on Databricks; the catalog, schemas and volumes below are the agreed layout.
+# Choose with --env, or the FUNDLENS_ENV environment variable; default_env applies otherwise.
+# Machine-specific values go in the git-ignored fundlens.local.yaml (see fundlens.local.yaml.example).
+# Relative paths resolve against this file's folder.
+default_env: dev
+
+envs:
+  dev:
+    backend: duckdb
+    data_dir: data          # DuckDB database and reference files
+    reports_dir: reports
+    # raw_dir: folder with the SEC N-PORT TSVs; default data/raw/<quarter>/
+
+  prod:
+    backend: databricks
+    catalog: fundlens       # schemas bronze, ref, silver, gold, as in dev
+    landing_volume: /Volumes/fundlens/bronze/landing        # one folder per quarter
+    portfolios_volume: /Volumes/fundlens/gold/portfolios
+    reports_volume: /Volumes/fundlens/gold/reports
+    # host and warehouse_id: set in fundlens.local.yaml, or DATABRICKS_HOST and
+    # FUNDLENS_WAREHOUSE_ID. Sign-in comes from the Databricks CLI profile, never from a file here.

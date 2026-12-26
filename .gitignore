@@ -8,6 +8,7 @@ scratch/
 
 # Machine-specific settings
 fundlens.local.toml
+fundlens.local.yaml
 
 # Local Claude Code skills (one is a copy of a third-party repo)
 .claude/
