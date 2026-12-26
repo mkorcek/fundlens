@@ -128,9 +128,20 @@ def _ingest(config: Config) -> int:
     from fundlens.ingest import IngestError, ingest_quarter  # imported here: keeps `info` fast
 
     log = logging.getLogger("fundlens")
-    log.info("ingest %s from %s into %s", config.quarter, config.raw_dir, config.database_path)
     try:
-        result = ingest_quarter(config)
+        if config.databricks is not None:
+            from fundlens import databricks_pipeline
+            from fundlens.backend import DatabricksBackend, backend_for
+
+            backend = backend_for(config)
+            assert isinstance(backend, DatabricksBackend)
+            log.info("ingest %s from %s", config.quarter, config.databricks.landing_volume)
+            result = databricks_pipeline.ingest_quarter(config, backend)
+        else:
+            log.info(
+                "ingest %s from %s into %s", config.quarter, config.raw_dir, config.database_path
+            )
+            result = ingest_quarter(config)
     except IngestError as error:
         log.error("%s", error)
         return 1
@@ -149,7 +160,15 @@ def _model(config: Config) -> int:
 
     log = logging.getLogger("fundlens")
     try:
-        result = build_quarter(config)
+        if config.databricks is not None:
+            from fundlens import databricks_pipeline
+            from fundlens.backend import DatabricksBackend, backend_for
+
+            backend = backend_for(config)
+            assert isinstance(backend, DatabricksBackend)
+            result = databricks_pipeline.build_quarter(config, backend)
+        else:
+            result = build_quarter(config)
     except TransformError as error:
         log.error("%s", error)
         return 1
@@ -171,12 +190,13 @@ def _lineage(config: Config, as_mermaid: bool = False, columns: bool = False) ->
 
 
 def _run(config: Config, portfolio: Path) -> int:
+    from fundlens.backend import backend_for
     from fundlens.engine import look_through
     from fundlens.resolve import PortfolioError, read_portfolio
     from fundlens.summary import format_summary
 
     log = logging.getLogger("fundlens")
-    if not config.database_path.exists():
+    if config.backend == "duckdb" and not config.database_path.exists():
         log.error("no database at %s: run ingest and model first", config.database_path)
         return 1
     try:
@@ -187,7 +207,8 @@ def _run(config: Config, portfolio: Path) -> int:
     from fundlens.lineage import write_lineage
     from fundlens.report import write_reports
 
-    result = look_through(config.database_path, positions, config.quarter)
+    with backend_for(config).session(read_only=True) as session:
+        result = look_through(session, positions, config.quarter)
     print(format_summary(result))
     out_dir = config.quarter_reports_dir
     lineage = write_lineage(config, out_dir / "lineage.html")
@@ -219,13 +240,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     except SettingsError as error:
         log.error("%s", error)
         return 2
-    if config.backend != "duckdb" and args.command not in (None, "info"):
-        from fundlens.backend import BackendNotReady, backend_for
-
-        try:
-            backend_for(config).connect()
-        except BackendNotReady as error:
-            log.error("env %s: %s", config.env, error)
+    if config.backend != "duckdb":
+        # The Databricks libraries log every HTTP call at INFO; keep their warnings only.
+        for name in ("databricks.sql", "databricks.sdk"):
+            logging.getLogger(name).setLevel(logging.WARNING)
+        if args.command in ("lineage", "profile"):
+            log.error("%s runs on the local DuckDB database only: use --env dev", args.command)
+            return 2
+        d = config.databricks
+        if args.command in ("ingest", "model", "run") and d and not (d.host and d.warehouse_id):
+            log.error(
+                "env %s needs host and warehouse_id: set them in fundlens.local.yaml, or "
+                "DATABRICKS_HOST and FUNDLENS_WAREHOUSE_ID",
+                config.env,
+            )
             return 2
     if args.command == "ingest":
         return _ingest(config)

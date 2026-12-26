@@ -247,7 +247,8 @@ def render(nodes: list[Node], quarter: str) -> str:
 
 def write_lineage(config: Config, output: Path | None = None) -> Path:
     nodes = build_graph(config)
-    attach_stats(nodes, config.database_path, config.quarter)
+    if config.backend == "duckdb":  # row counts come from the local database only
+        attach_stats(nodes, config.database_path, config.quarter)
     output = output or config.quarter_reports_dir / "lineage.html"
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(render(nodes, config.quarter), encoding="utf-8")

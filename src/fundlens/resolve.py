@@ -13,8 +13,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 
-import duckdb
-
+from fundlens.backend import Session
 from fundlens.config import PROJECT_ROOT
 
 ENGINE_SQL_DIR = PROJECT_ROOT / "sql" / "engine"
@@ -91,21 +90,16 @@ def read_portfolio(path: Path) -> list[Position]:
     return positions
 
 
-def resolve(
-    con: duckdb.DuckDBPyConnection, positions: list[Position], quarter: str
-) -> list[ResolvedPosition]:
+def resolve(session: Session, positions: list[Position], quarter: str) -> list[ResolvedPosition]:
     """Resolve tickers set-based: positions go into a temp table that the SQL joins."""
-    con.execute(
-        "create or replace temp table portfolio_position "
-        "(position_no integer, ticker varchar, amount_usd decimal(18, 2))"
-    )
-    con.executemany(
-        "insert into portfolio_position values (?, ?, ?)",
+    session.temp_table(
+        "portfolio_position",
+        [("position_no", "integer"), ("ticker", "varchar"), ("amount_usd", "decimal(18, 2)")],
         [(i, p.ticker, p.amount_usd) for i, p in enumerate(positions)],
     )
     sql = (ENGINE_SQL_DIR / "01_resolve.sql").read_text(encoding="utf-8")
     resolved = []
-    for row in con.execute(sql, {"quarter": quarter}).fetchall():
+    for row in session.query(sql, {"quarter": quarter}):
         _, ticker, amount, series_id, *filing = row  # * collects the remaining columns
         has_filing = filing[1] is not None
         resolved.append(

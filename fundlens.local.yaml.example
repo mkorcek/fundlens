@@ -8,3 +8,4 @@ envs:
   prod:
     host: https://<your-workspace>.cloud.databricks.com
     warehouse_id: <SQL warehouse id>
+    profile: <Databricks CLI profile name>   # from `databricks auth profiles`

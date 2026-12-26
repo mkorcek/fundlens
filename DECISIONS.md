@@ -215,3 +215,26 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
 - **Martin asked to see the input portfolio in the report.** The exposure page now opens with a
   "Your portfolio" table, in the CSV's order: ticker, fund name from the SEC filing, amount, share
   of the portfolio, holdings as-of date, and whether the fund was looked through (or why not).
+
+## 16. The Databricks backend (2026-12-27, step 4 of CLOUD_PLAN.md)
+- **Same SQL, translated:** silver, gold and engine files run on Databricks after sqlglot
+  translates them (`backend.py`). Only loading is written twice: bronze reads the landing volume
+  with `read_files` (every column STRING, quoting off, FAILFAST), as dev uses `read_csv`.
+- **Layout:** catalog `fundlens` with schemas bronze, ref, silver, gold; volumes
+  `bronze.landing` (raw files per quarter), `gold.portfolios` and `gold.reports`. Free Edition
+  allowed a new catalog, so the fallback names were not needed.
+- **Checks:** the bronze row count must equal the file's data lines (counted in Databricks);
+  `tests/test_prod_matches_dev.py` compares every table's row count and the demo portfolio's
+  results, to the cent, with DuckDB.
+- **Decimals:** Databricks keeps 6 decimal places where a product would need more than 38 digits,
+  so exposure amounts differ from DuckDB by under $0.000002. Companies are therefore sorted by
+  the amount in cents (as shown), then by key, which gives both engines the same order. This
+  changed the dev order only among companies with the same amount in cents.
+- **No transaction across models:** a SQL warehouse runs statements one by one, so a failed
+  `model` run can leave some models rebuilt; running it again repairs that.
+- **The portfolio** reaches the SQL as a temporary view over VALUES (warehouses have no temporary
+  tables). Reports from `--env prod` are written to `reports/prod/<quarter>/` on this machine for
+  now; the reports volume is used once the app exists.
+- **Secrets:** host, warehouse id and CLI profile live only in the git-ignored
+  `fundlens.local.yaml`; sign-in is the Databricks CLI's OAuth.
+

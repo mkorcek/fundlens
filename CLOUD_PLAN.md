@@ -8,7 +8,7 @@ work now runs as numbered steps, each its own pull request:
 2. A "Your portfolio" table at the top of the exposure page.
 3. `fundlens.yaml` with `dev` and `prod`, and the backend switch (local results unchanged).
 4. Databricks: catalog and volumes, the Databricks backend, 2026q3 loaded and the golden values
-   matched (needs Martin's separate go-ahead, as it touches his workspace).
+   matched. Done 2026-12-27 (DECISIONS.md #16).
 
 Then the job and bundle (phase 10), the app (phase 11) and the write-up (phase 12).
 

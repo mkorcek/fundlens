@@ -3,20 +3,28 @@
 These need the full data set, so they are skipped unless data/nport.duckdb holds a built 2026q3
 (run `fundlens ingest` and `fundlens model` first). The first test checks the gold tables, the
 others the engine with the demo portfolio.
+
+Each test runs for dev (DuckDB) and, when FUNDLENS_TEST_PROD=1 is set, also for prod (the
+Databricks workspace in fundlens.local.yaml), so both engines must give the same numbers.
 """
 
+import os
 from decimal import Decimal
-from pathlib import Path
 
-import duckdb
 import pytest
 
+from fundlens.backend import Session, backend_for
+from fundlens.cli import parse_config
 from fundlens.config import PROJECT_ROOT, Config
 from fundlens.engine import LookThrough, look_through
 from fundlens.resolve import read_portfolio
 
 QUARTER = "2026q3"
 NVDA = "549300S4KLFTLO7GSQ80"
+PROD = pytest.mark.skipif(
+    not os.environ.get("FUNDLENS_TEST_PROD"), reason="set FUNDLENS_TEST_PROD=1 to check Databricks"
+)
+ENVS = ["dev", pytest.param("prod", marks=PROD)]
 
 # ticker: (series, accession, holding rows, sum of PERCENTAGE, NVIDIA weight, equity issuers)
 GOLDEN = {
@@ -27,51 +35,47 @@ GOLDEN = {
 }
 
 
-def _connect() -> duckdb.DuckDBPyConnection:
-    path = Config().database_path
-    if not path.exists():
+def _built(session: Session) -> bool:
+    try:
+        rows = session.query(
+            "select count(*) from gold.fund_issuer_weight where dataset_quarter = $quarter",
+            {"quarter": QUARTER},
+        )
+    except Exception:  # no such table: the gold layer was never built
+        return False
+    return bool(rows[0][0])
+
+
+@pytest.fixture(scope="module", params=ENVS)
+def con(request: pytest.FixtureRequest):
+    """An open session on the env's gold layer; skips when it is not built."""
+    if request.param == "dev" and not Config().database_path.exists():
         pytest.skip("no data/nport.duckdb")
-    con = duckdb.connect(str(path), read_only=True)
-    built = con.execute(
-        "select count(*) from information_schema.tables "
-        "where table_schema = 'gold' and table_name = 'fund_issuer_weight'"
-    ).fetchone()[0]
-    if (
-        not built
-        or not con.execute(
-            "select count(*) from gold.latest_filing where dataset_quarter = ?", [QUARTER]
-        ).fetchone()[0]
-    ):
-        con.close()
-        pytest.skip(f"gold layer not built for {QUARTER}")
-    return con
-
-
-@pytest.fixture(scope="module")
-def con():
-    # yield hands the connection to the tests and closes it after the last one (like using/Dispose)
-    connection = _connect()
-    yield connection
-    connection.close()
+    config = parse_config(["--env", request.param])
+    # yield hands the session to the tests; the with block closes it after the last one
+    with backend_for(config).session(read_only=True) as session:
+        if not _built(session):
+            pytest.skip(f"{request.param}: gold layer not built for {QUARTER}")
+        yield session
 
 
 @pytest.mark.parametrize("ticker", GOLDEN)
-def test_golden_fund(con: duckdb.DuckDBPyConnection, ticker: str) -> None:
+def test_golden_fund(con: Session, ticker: str) -> None:
     series, accession, rows, pct_sum, nvda, issuers = GOLDEN[ticker]
-    (found,) = con.execute(
+    (found,) = con.query(
         "select f.series_id, f.accession_number from ref.fund_tickers t "
-        "join gold.latest_filing f on f.series_id = t.series_id and f.dataset_quarter = ? "
-        "where t.ticker = ?",
-        [QUARTER, ticker],
-    ).fetchall()
+        "join gold.latest_filing f on f.series_id = t.series_id and f.dataset_quarter = $quarter "
+        "where t.ticker = $ticker",
+        {"quarter": QUARTER, "ticker": ticker},
+    )
     assert found == (series, accession)
-    total_rows, total_pct, nvda_pct, equity_issuers = con.execute(
+    ((total_rows, total_pct, nvda_pct, equity_issuers),) = con.query(
         "select sum(holding_rows), sum(weight_pct), "
-        "sum(case when issuer_key = ? and asset_bucket = 'equity' then weight_pct end), "
+        "sum(case when issuer_key = $nvda and asset_bucket = 'equity' then weight_pct end), "
         "count(distinct case when asset_bucket = 'equity' then issuer_key end) "
-        "from gold.fund_issuer_weight where dataset_quarter = ? and series_id = ?",
-        [NVDA, QUARTER, series],
-    ).fetchone()
+        "from gold.fund_issuer_weight where dataset_quarter = $quarter and series_id = $series",
+        {"nvda": NVDA, "quarter": QUARTER, "series": series},
+    )
     assert total_rows == rows
     assert round(total_pct, 2) == Decimal(pct_sum)
     assert abs(nvda_pct - Decimal(nvda)) < Decimal("0.0001")
@@ -101,9 +105,9 @@ CENT = Decimal("0.01")
 
 
 @pytest.fixture(scope="module")
-def demo(con: duckdb.DuckDBPyConnection) -> LookThrough:
+def demo(con: Session) -> LookThrough:
     portfolio = read_portfolio(PROJECT_ROOT / "portfolios" / "demo.csv")
-    return look_through(Path(Config().database_path), portfolio, QUARTER)
+    return look_through(con, portfolio, QUARTER)
 
 
 def test_golden_exposure(demo: LookThrough) -> None:
