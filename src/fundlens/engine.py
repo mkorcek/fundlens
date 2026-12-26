@@ -13,8 +13,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-import duckdb
-
+from fundlens.backend import DuckDBBackend, Session
 from fundlens.resolve import ENGINE_SQL_DIR, Position, ResolvedPosition, resolve
 
 log = logging.getLogger(__name__)
@@ -103,9 +102,9 @@ class LookThrough:
     findings: list[Finding]
 
 
-def _run(con: duckdb.DuckDBPyConnection, name: str, quarter: str) -> list[tuple]:
+def _run(con: Session, name: str, quarter: str) -> list[tuple]:
     sql = (ENGINE_SQL_DIR / name).read_text(encoding="utf-8")
-    return con.execute(sql, {"quarter": quarter}).fetchall()
+    return con.query(sql, {"quarter": quarter})
 
 
 def _pct(part: Decimal, total: Decimal) -> Decimal:
@@ -113,7 +112,7 @@ def _pct(part: Decimal, total: Decimal) -> Decimal:
 
 
 def _fund_summaries(
-    con: duckdb.DuckDBPyConnection, looked_through: list[ResolvedPosition], quarter: str
+    con: Session, looked_through: list[ResolvedPosition], quarter: str
 ) -> list[FundSummary]:
     rows = {r[0]: r[1:] for r in _run(con, "02_fund_summary.sql", quarter)}
     summaries = []
@@ -133,7 +132,7 @@ def _fund_summaries(
     return summaries
 
 
-def _issuers(con: duckdb.DuckDBPyConnection, quarter: str, total: Decimal) -> list[IssuerExposure]:
+def _issuers(con: Session, quarter: str, total: Decimal) -> list[IssuerExposure]:
     grouped: dict[str, tuple[str, Decimal, dict[str, Decimal]]] = {}
     for key, name, ticker, usd, issuer_usd in _run(con, "03_exposure.sql", quarter):
         # setdefault returns the existing entry or inserts this one; rows arrive sorted by size,
@@ -146,7 +145,7 @@ def _issuers(con: duckdb.DuckDBPyConnection, quarter: str, total: Decimal) -> li
 
 
 def _buckets(
-    con: duckdb.DuckDBPyConnection,
+    con: Session,
     quarter: str,
     total: Decimal,
     looked_through_usd: Decimal,
@@ -160,7 +159,7 @@ def _buckets(
     return [BucketExposure(b, v, _pct(v, total)) for b, v in usd.items()]
 
 
-def _overlaps(con: duckdb.DuckDBPyConnection, quarter: str) -> list[FundOverlap]:
+def _overlaps(con: Session, quarter: str) -> list[FundOverlap]:
     shared: dict[tuple[str, str], list[SharedIssuer]] = {}
     for a, b, key, name, wa, wb in _run(con, "06_overlap_top_shared.sql", quarter):
         shared.setdefault((a, b), []).append(SharedIssuer(key, name, wa, wb))
@@ -222,37 +221,38 @@ def _findings(
     return findings
 
 
-def look_through(database_path: Path, portfolio: list[Position], quarter: str) -> LookThrough:
+def look_through(source: Path | Session, portfolio: list[Position], quarter: str) -> LookThrough:
+    """Look through the portfolio. source is a DuckDB file (dev) or an open session (any env)."""
+    if isinstance(source, Path):
+        with DuckDBBackend(source).session(read_only=True) as session:
+            return look_through(session, portfolio, quarter)
+    con = source
     total = sum((p.amount_usd for p in portfolio), Decimal(0))
-    with duckdb.connect(str(database_path), read_only=True) as con:
-        positions = resolve(con, portfolio, quarter)
-        looked_through = [p for p in positions if p.status == "ok"]
-        con.execute(
-            "create or replace temp table portfolio_fund "
-            "(ticker varchar, amount_usd decimal(18, 2), series_id varchar)"
-        )
-        if looked_through:
-            con.executemany(
-                "insert into portfolio_fund values (?, ?, ?)",
-                [(p.ticker, p.amount_usd, p.series_id) for p in looked_through],
-            )
-        reference_date = con.execute(
-            "select max(report_date) from gold.latest_filing where dataset_quarter = ?", [quarter]
-        ).fetchone()[0]
-        looked_through_usd = sum((p.amount_usd for p in looked_through), Decimal(0))
-        funds = _fund_summaries(con, looked_through, quarter)
-        result = LookThrough(
-            quarter=quarter,
-            total_usd=total,
-            reference_date=reference_date,
-            positions=positions,
-            funds=funds,
-            buckets=_buckets(con, quarter, total, looked_through_usd),
-            issuers=_issuers(con, quarter, total),
-            overlaps=_overlaps(con, quarter),
-            key_conflicts=[KeyConflict(*r) for r in _run(con, "07_cusip6_conflicts.sql", quarter)],
-            findings=_findings(positions, funds, quarter, reference_date),
-        )
+    positions = resolve(con, portfolio, quarter)
+    looked_through = [p for p in positions if p.status == "ok"]
+    con.temp_table(
+        "portfolio_fund",
+        [("ticker", "varchar"), ("amount_usd", "decimal(18, 2)"), ("series_id", "varchar")],
+        [(p.ticker, p.amount_usd, p.series_id) for p in looked_through],
+    )
+    reference_date = con.query(
+        "select max(report_date) from gold.latest_filing where dataset_quarter = $quarter",
+        {"quarter": quarter},
+    )[0][0]
+    looked_through_usd = sum((p.amount_usd for p in looked_through), Decimal(0))
+    funds = _fund_summaries(con, looked_through, quarter)
+    result = LookThrough(
+        quarter=quarter,
+        total_usd=total,
+        reference_date=reference_date,
+        positions=positions,
+        funds=funds,
+        buckets=_buckets(con, quarter, total, looked_through_usd),
+        issuers=_issuers(con, quarter, total),
+        overlaps=_overlaps(con, quarter),
+        key_conflicts=[KeyConflict(*r) for r in _run(con, "07_cusip6_conflicts.sql", quarter)],
+        findings=_findings(positions, funds, quarter, reference_date),
+    )
     log.info(
         "%d of %d funds looked through, %d issuers, %d findings",
         len(looked_through),

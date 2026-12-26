@@ -2,6 +2,8 @@
 -- and fund, biggest issuers first, so the caller can group without re-sorting.
 -- Written as amount x weight x 0.01 with amount cast to decimal(38, 2): that keeps the result an
 -- exact decimal (DuckDB turns decimal / 100 into a float, and two decimal(18) operands overflow).
+-- Databricks keeps 6 decimal places here (a product over 38 digits loses scale), so companies are
+-- sorted by the amount in cents, as shown, then by key: both engines then give the same order.
 with by_fund as (
     select
         w.issuer_key,
@@ -16,4 +18,4 @@ with by_fund as (
 select issuer_key, issuer_name, ticker, usd,
        sum(usd) over (partition by issuer_key) as issuer_usd
 from by_fund
-order by issuer_usd desc, issuer_key, usd desc, ticker
+order by round(issuer_usd, 2) desc, issuer_key, usd desc, ticker

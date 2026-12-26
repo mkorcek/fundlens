@@ -88,6 +88,16 @@ Open `reports/2026q3/index.html`. On a modest laptop ingest takes
 about 50 seconds and the models about 3 minutes; `run` takes a few seconds. A portfolio is a
 CSV of `ticker,amount_usd`.
 
+### On Databricks (`--env prod`)
+
+The same pipeline runs on a Databricks SQL warehouse (Free Edition is enough). Install the extra
+libraries with `.venv/bin/pip install -e ".[dev,databricks]"`, sign in with the Databricks CLI,
+and put the workspace's `host`, SQL `warehouse_id` and CLI `profile` in `fundlens.local.yaml`.
+Upload the quarter's five TSVs and the ticker map to `/Volumes/fundlens/bronze/landing/<quarter>/`,
+then run `ingest`, `model` and `run` with `--env prod`. The SQL files are the same; sqlglot
+translates them. On Free Edition ingest takes about a minute and the models under a minute.
+`FUNDLENS_TEST_PROD=1 .venv/bin/pytest` checks that every table and every number matches DuckDB.
+
 Other commands: `fundlens info` (paths in use), `fundlens lineage` (lineage page only; `--columns` for the column-level page) and
 `fundlens profile` (regenerates `docs/data_profile.md`, the data profile behind the rules).
 
@@ -115,7 +125,7 @@ Full log with the reasoning in [DECISIONS.md](DECISIONS.md). The main ones:
 
 ## Tested against known values
 
-66 tests: unit tests on small hand-made data (every number worked out by hand), and golden tests
+About 100 tests: unit tests on small hand-made data (every number worked out by hand), and golden tests
 on the real 2026q3 data. They reproduce the reference values in [PLAN.md](PLAN.md): chosen filings,
 holding counts, NVIDIA at $1,637.25 (8.19%) split exactly by fund, the top five companies to the
 cent, and all six overlap percentages within 0.1 point. Two shared-company counts differ by one
@@ -135,7 +145,7 @@ or two from the prototype; DECISIONS.md #11 explains why.
 - History across quarters: how exposure changed, and as-of alignment.
 - Fund-of-funds look-through, recursively.
 - UCITS ETFs through their US "twins".
-- The same pipeline on Databricks (Delta tables, a scheduled quarterly job).
+- A scheduled quarterly job on Databricks, and a web app to enter a portfolio.
 - A natural-language front end ("how much Apple do I own?").
 
 ## Project layout

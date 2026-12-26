@@ -32,8 +32,12 @@ LOCAL_SETTINGS_PATH = PROJECT_ROOT / "fundlens.local.yaml"
 BACKENDS = ("duckdb", "databricks")
 PATH_KEYS = ("data_dir", "raw_dir", "reports_dir")
 DATABRICKS_REQUIRED = ("catalog", "landing_volume", "portfolios_volume", "reports_volume")
-DATABRICKS_KEYS = (*DATABRICKS_REQUIRED, "host", "warehouse_id")
-ENV_VARIABLES = {"host": "DATABRICKS_HOST", "warehouse_id": "FUNDLENS_WAREHOUSE_ID"}
+DATABRICKS_KEYS = (*DATABRICKS_REQUIRED, "host", "warehouse_id", "profile")
+ENV_VARIABLES = {
+    "host": "DATABRICKS_HOST",
+    "warehouse_id": "FUNDLENS_WAREHOUSE_ID",
+    "profile": "DATABRICKS_CONFIG_PROFILE",
+}
 
 _QUARTER_PATTERN = re.compile(r"^\d{4}q[1-4]$")
 
@@ -60,6 +64,7 @@ class DatabricksSettings:
     reports_volume: str
     host: str | None = None
     warehouse_id: str | None = None
+    profile: str | None = None  # Databricks CLI profile used to sign in
 
 
 # frozen=True makes instances immutable, like a C# record with init-only properties.

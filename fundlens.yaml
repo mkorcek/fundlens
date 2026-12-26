@@ -19,5 +19,6 @@ envs:
     landing_volume: /Volumes/fundlens/bronze/landing        # one folder per quarter
     portfolios_volume: /Volumes/fundlens/gold/portfolios
     reports_volume: /Volumes/fundlens/gold/reports
+    reports_dir: reports/prod   # where `fundlens run --env prod` writes the HTML on this machine
     # host and warehouse_id: set in fundlens.local.yaml, or DATABRICKS_HOST and
     # FUNDLENS_WAREHOUSE_ID. Sign-in comes from the Databricks CLI profile, never from a file here.
