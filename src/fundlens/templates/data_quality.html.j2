@@ -1,0 +1,89 @@
+{% extends "base.html.j2" %}
+{% block title %}Data quality{% endblock %}
+{% block heading %}
+<h1>Can you trust these numbers?</h1>
+<p class="lede">Where every fund's data comes from, how complete it is, and what to keep in mind.
+  Each fund links to its filing on SEC EDGAR, so any number can be checked at the source.</p>
+{% endblock %}
+{% block content %}
+<h2>Warnings</h2>
+{% if r.findings %}
+<div class="table-wrap"><table>
+  <tr><th>Severity</th><th>Fund</th><th>What it means</th></tr>
+  {% for f in errors + warnings %}
+  <tr><td><span class="pill {{ f.severity }}">{{ f.severity }}</span></td><td>{{ f.ticker }}</td><td>{{ f.message }}</td></tr>
+  {% endfor %}
+</table></div>
+{% else %}
+<p class="card"><span class="pill ok">ok</span> Every ticker was found, every fund has a filing in
+  {{ r.quarter }}, no holdings are more than 120 days older than the newest in the data set
+  ({{ r.reference_date.strftime('%d %b %Y') if r.reference_date else 'n/a' }}), and every fund's holdings
+  sum to 98–102% of its net assets.</p>
+{% endif %}
+
+<h2>Funds</h2>
+<div class="table-wrap"><table class="compact">
+  <tr><th>Fund</th><th>As of</th><th>Filing</th><th class="n">Net assets</th>
+    <th class="n">Rows</th><th class="n">Sum of weights</th><th class="n">Equity</th><th class="n">Cash</th>
+    <th class="n">Deriv.</th><th class="n">Other</th><th class="n" title="Equity companies keyed by LEI / CUSIP-6 / name">Keyed by<br>LEI / CUSIP-6 / name</th></tr>
+  {% for f in r.funds %}
+  {% set filing = f.position.filing %}
+  <tr>
+    <td><span class="dot" style="background: {{ fund_colour[f.ticker] }}"></span><b>{{ f.ticker }}</b> <span class="key">{{ filing.series_id }}</span><br>{{ filing.series_name }}</td>
+    <td style="white-space: nowrap">{{ filing.report_date.strftime('%d %b %Y') }}</td>
+    <td style="white-space: nowrap">{{ filing.sub_type }}<br><a class="key" href="{{ filing.cik | edgar_url(filing.accession_number) }}">{{ filing.accession_number }}</a></td>
+    <td class="n">{{ filing.net_assets | usd(false) }}</td>
+    <td class="n">{{ '{:,}'.format(f.holding_rows) }}</td>
+    <td class="n">{{ f.percentage_sum | pct }}</td>
+    {% for b in ('equity', 'cash', 'derivative', 'other') %}<td class="n">{{ f.bucket_pct[b] | pct }}</td>{% endfor %}
+    <td class="n">{{ '{:,}'.format(f.equity_issuers['LEI']) }} / {{ '{:,}'.format(f.equity_issuers['CUSIP6']) }} / {{ '{:,}'.format(f.equity_issuers['NAME']) }}</td>
+  </tr>
+  {% endfor %}
+  {% for p in r.positions if p.status != 'ok' %}
+  <tr><td><b>{{ p.ticker }}</b> <span class="key">{{ p.series_id or '' }}</span></td>
+    <td colspan="10"><span class="pill error">{{ 'ticker not in the SEC ticker map' if p.status == 'unknown_ticker' else 'no filing in ' ~ r.quarter }}</span>
+      {{ p.amount_usd | usd }} not looked through</td></tr>
+  {% endfor %}
+</table></div>
+
+<h2>Companies that may be split</h2>
+{% if r.key_conflicts %}
+<p class="lede">These holdings carry no LEI, and their CUSIP prefix is used with several LEIs in
+  the data set (for example a parent and a subsidiary, or a fund trust), so no LEI could be borrowed
+  safely. They are keyed on the CUSIP prefix instead. If another of your funds reports the same
+  company with an LEI, it shows up twice in the exposure report.</p>
+<div class="table-wrap"><table>
+  <tr><th>Company</th><th>CUSIP-6</th><th class="n">LEIs under the prefix</th><th class="n">Most common LEI's share</th><th class="n">Your exposure</th><th>Funds</th></tr>
+  {% for k in r.key_conflicts %}
+  <tr><td>{{ k.issuer_name }}</td><td class="key">{{ k.cusip6 }}</td><td class="n">{{ k.lei_count }}</td>
+    <td class="n">{{ k.top_lei_share_pct | pct(0) }}</td><td class="n">{{ k.usd | usd }}</td><td>{{ k.funds }}</td></tr>
+  {% endfor %}
+</table></div>
+{% else %}
+<p class="card"><span class="pill ok">ok</span> None of your companies is affected.</p>
+{% endif %}
+
+<h2>How the numbers are made</h2>
+<div class="card">
+  <ul style="margin: 0; padding-left: 18px">
+    <li><b>Source:</b> the SEC's quarterly Form N-PORT data set {{ r.quarter }}. Tickers are
+      matched to SEC fund series with the SEC's own ticker map.</li>
+    <li><b>One filing per fund:</b> the latest report date; on a tie an amendment beats the
+      original, then the latest filing date, then the highest accession number.</li>
+    <li><b>Weights</b> are % of the fund's net assets, as the fund reports them. Exposure uses
+      long positions in common and preferred stock only.</li>
+    <li><b>Company identity:</b> names differ between funds, so companies are matched on their
+      LEI; a missing LEI is borrowed through the CUSIP prefix when one LEI holds at least 90% of
+      that prefix's rows, otherwise the CUSIP prefix and, last, the name are used.</li>
+  </ul>
+</div>
+<h2>Known limitations</h2>
+<div class="card">
+  <ul style="margin: 0; padding-left: 18px">
+    <li>US-registered funds only: N-PORT has no European (UCITS) funds.</li>
+    <li>Holdings are reported quarterly with a lag, and funds report as of different dates.</li>
+    <li>Derivatives are shown as a bucket, not looked through to their underlying exposure.</li>
+    <li>A fund that holds other funds is not looked through further (no fund-of-funds yet).</li>
+  </ul>
+</div>
+{% endblock %}

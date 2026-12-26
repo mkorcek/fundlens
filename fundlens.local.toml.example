@@ -1,0 +1,8 @@
+# Copy to fundlens.local.toml (git-ignored) to set machine-specific paths.
+# Relative paths resolve against this file's folder; ~ expands to your home directory.
+[paths]
+# Folder holding the extracted N-PORT TSVs (SUBMISSION.tsv, FUND_REPORTED_HOLDING.tsv, ...).
+# Default when unset: data/raw/<quarter>/
+raw_dir = "~/data/nport/2026q3"
+# data_dir = "data"        # DuckDB database and reference files
+# reports_dir = "reports"

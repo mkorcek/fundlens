@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} · FundLens {{ r.quarter }}</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1b2430; --muted: #5d6977; --line: #e1e5ea;
+    --accent: #1f5fbf; --warn: #9a6700; --warn-bg: #fff6dc; --err: #b42318; --err-bg: #fdecea;
+    --ok: #18794e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header.top { background: #14213d; color: #fff; padding: 0 28px; display: flex; align-items: center;
+               gap: 28px; height: 52px; }
+  header.top .brand { font-weight: 700; letter-spacing: .02em; }
+  header.top .brand span { font-weight: 400; opacity: .7; }
+  nav a { color: #c9d4e5; text-decoration: none; margin-right: 18px; padding: 15px 0; }
+  nav a.on, nav a:hover { color: #fff; border-bottom: 2px solid #fff; }
+  main { max-width: 1240px; margin: 0 auto; padding: 24px 28px 40px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 32px 0 10px; }
+  .lede { color: var(--muted); margin: 0 0 18px; max-width: 900px; }
+  .asof { background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+          padding: 10px 14px; margin-bottom: 22px; color: var(--muted); font-size: 13px; }
+  .asof b { color: var(--text); font-weight: 600; }
+  .asof .fund { display: inline-block; margin-right: 16px; white-space: nowrap; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  .kpi .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .kpi .value { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .kpi .note { color: var(--muted); font-size: 12.5px; }
+  table { border-collapse: collapse; width: 100%; background: var(--card); }
+  .table-wrap { border: 1px solid var(--line); border-radius: 8px; overflow: auto; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted);
+       background: #fafbfc; position: sticky; top: 0; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  table.compact { font-size: 13px; }
+  table.compact th, table.compact td { padding: 6px 8px; }
+  .muted { color: var(--muted); }
+  .key { color: var(--muted); font: 11.5px ui-monospace, Menlo, Consolas, monospace; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px;
+         vertical-align: baseline; }
+  .legend span { margin-right: 14px; white-space: nowrap; }
+  .stack { display: flex; height: 14px; border-radius: 3px; overflow: hidden; min-width: 2px; }
+  .stack div { height: 100%; }
+  .bar { height: 10px; background: var(--accent); border-radius: 2px; }
+  .pill { display: inline-block; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; }
+  .pill.error { color: var(--err); background: var(--err-bg); }
+  .pill.warning { color: var(--warn); background: var(--warn-bg); }
+  .pill.ok { color: var(--ok); background: #e3f5ec; }
+  input.filter { width: 320px; max-width: 100%; padding: 7px 10px; border: 1px solid var(--line);
+                 border-radius: 6px; font: inherit; margin-bottom: 10px; }
+  a { color: var(--accent); }
+  footer { color: var(--muted); font-size: 12.5px; margin-top: 36px; border-top: 1px solid var(--line);
+           padding-top: 12px; }
+  @media print { header.top { display: none; } th { position: static; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">FundLens <span>{{ r.quarter }}</span></div>
+  <nav>
+    <a href="index.html" class="{{ 'on' if page == 'index' else '' }}">Overview</a>
+    <a href="exposure.html" class="{{ 'on' if page == 'exposure' else '' }}">Exposure</a>
+    <a href="overlap.html" class="{{ 'on' if page == 'overlap' else '' }}">Overlap</a>
+    <a href="data_quality.html" class="{{ 'on' if page == 'data_quality' else '' }}">Data quality</a>
+    {% if lineage %}<a href="{{ lineage }}">Lineage</a>{% endif %}
+  </nav>
+</header>
+<main>
+  {% block heading %}{% endblock %}
+  <div class="asof">
+    Portfolio <b>{{ r.total_usd | usd }}</b> in {{ r.positions | length }} funds ·
+    SEC N-PORT data set <b>{{ r.quarter }}</b> · holdings as of:
+    {% for f in r.funds %}
+    <span class="fund"><span class="dot" style="background: {{ fund_colour[f.ticker] }}"></span><b>{{ f.ticker }}</b> {{ f.position.filing.report_date.strftime('%d %b %Y') }}</span>
+    {% endfor %}
+    {% for p in r.positions if p.status != 'ok' %}
+    <span class="fund"><b>{{ p.ticker }}</b> <span class="pill error">not looked through</span></span>
+    {% endfor %}
+  </div>
+  {% block content %}{% endblock %}
+  <footer>
+    Source: SEC Form N-PORT quarterly data sets (public domain), {{ r.quarter }}. Funds report their
+    holdings as of different dates, shown above. Generated {{ generated.isoformat() }} by
+    <code>fundlens run</code>. Information only, not investment advice.
+  </footer>
+</main>
+{% block script %}{% endblock %}
+</body>
+</html>

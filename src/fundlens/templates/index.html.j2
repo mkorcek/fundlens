@@ -1,0 +1,40 @@
+{% extends "base.html.j2" %}
+{% block title %}Overview{% endblock %}
+{% block heading %}
+<h1>How much do you actually own?</h1>
+<p class="lede">FundLens looks through your funds to the companies they hold, using the funds'
+  own filings with the SEC.</p>
+{% endblock %}
+{% block content %}
+<div class="kpis">
+  <a class="card kpi" href="exposure.html" style="text-decoration: none; color: inherit">
+    <div class="label">Exposure</div>
+    {% if r.issuers %}
+    <div class="value">{{ r.issuers[0].pct_of_portfolio | pct }}</div>
+    <div class="note">of your money is in {{ r.issuers[0].issuer_name }} ({{ r.issuers[0].usd | usd }}), the largest of
+      {{ '{:,}'.format(r.issuers | length) }} companies. Top {{ top | length }}, buckets and a searchable list →</div>
+    {% else %}<div class="note">No fund could be looked through.</div>{% endif %}
+  </a>
+  <a class="card kpi" href="overlap.html" style="text-decoration: none; color: inherit">
+    <div class="label">Overlap</div>
+    {% if r.overlaps %}
+    {% set o = r.overlaps[0] %}
+    <div class="value">{{ o.overlap_pct | pct(1) }}</div>
+    <div class="note">{{ o.fund_a }} and {{ o.fund_b }} are your most alike pair, with
+      {{ '{:,}'.format(o.shared_count) }} companies in common. Full matrix →</div>
+    {% else %}<div class="note">Needs at least two funds.</div>{% endif %}
+  </a>
+  <a class="card kpi" href="data_quality.html" style="text-decoration: none; color: inherit">
+    <div class="label">Data quality</div>
+    <div class="value">{% if errors %}<span class="pill error">{{ errors | length }} error{{ 's' if errors | length > 1 }}</span>{% elif warnings %}<span class="pill warning">{{ warnings | length }} warning{{ 's' if warnings | length > 1 }}</span>{% else %}<span class="pill ok">no warnings</span>{% endif %}</div>
+    <div class="note">As-of dates, coverage and the EDGAR filing behind every fund →</div>
+  </a>
+  {% if lineage %}
+  <a class="card kpi" href="{{ lineage }}" style="text-decoration: none; color: inherit">
+    <div class="label">Lineage</div>
+    <div class="value" style="font-size: 18px">files → bronze → silver → gold</div>
+    <div class="note">Click through every table and the SQL that builds it →</div>
+  </a>
+  {% endif %}
+</div>
+{% endblock %}

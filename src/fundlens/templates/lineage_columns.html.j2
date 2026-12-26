@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FundLens column lineage, {{ quarter }}</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --text: #1d2329; --muted: #5f6b76; --line: #d9dde1;
+    --bronze: #a8662f; --ref: #2f8a83; --silver: #6f7f8f; --gold: #b38b12; --hi: #1f6feb;
+    --k-passed: #7c8a96; --k-renamed: #3b74c9; --k-cast: #2f8a83; --k-computed: #d0701f;
+    --k-constant: #8a5cc2; --k-loaded: #a8662f;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         color: var(--text); background: var(--bg); display: flex; overflow: hidden; }
+  main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+  header { padding: 14px 20px 8px; }
+  aside { flex: 0 0 min(440px, 36vw); background: var(--panel); border-left: 1px solid var(--line);
+          overflow: auto; padding: 18px 22px 30px; }
+  h1 { font-size: 19px; margin: 0 0 2px; }
+  .sub { color: var(--muted); margin: 0 0 8px; font-size: 13px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 13px; }
+  .bar button { font: inherit; padding: 2px 10px; border: 1px solid var(--line); border-radius: 5px;
+                background: var(--panel); cursor: pointer; }
+  .bar button:hover { border-color: var(--hi); }
+  .bar label { cursor: pointer; user-select: none; }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; color: var(--muted); }
+  .legend span::before, .kdot::before { content: ""; display: inline-block; width: 9px; height: 9px;
+                         border-radius: 50%; margin-right: 5px; background: var(--c); }
+  #stage { flex: 1 1 auto; min-height: 0; position: relative; border-top: 1px solid var(--line);
+           cursor: grab; }
+  #stage.dragging { cursor: grabbing; }
+  svg { display: block; width: 100%; height: 100%; user-select: none; }
+  .node { cursor: pointer; }
+  .node rect.box { fill: var(--panel); stroke: var(--c); stroke-width: 1.5; }
+  .node rect.stripe { fill: var(--c); }
+  .node text { font-size: 12.5px; fill: var(--text); }
+  .node text.meta { fill: var(--muted); font-size: 11px; }
+  .node:hover rect.box { stroke-width: 2.5; }
+  .node.sel rect.box { stroke: var(--hi); stroke-width: 3; }
+  .row text { font-size: 12px; }
+  .row text.kind { font-size: 10.5px; fill: var(--muted); }
+  .row rect.hit { fill: transparent; }
+  .row:hover rect.hit { fill: #eef3fb; }
+  .row.sel rect.hit { fill: #dce8fb; }
+  .edge { fill: none; stroke: #aab3bb; stroke-width: 1.4; }
+  .edge.col { stroke: var(--hi); stroke-width: 1.6; opacity: .75; }
+  .dim { opacity: .16; }
+  .hint { color: var(--muted); }
+  aside h2 { font-size: 17px; margin: 0 0 6px; word-break: break-all; }
+  aside h3 { font-size: 12.5px; margin: 18px 0 6px; text-transform: uppercase; letter-spacing: .05em;
+             color: var(--muted); }
+  .crumbs { font-size: 12.5px; margin-bottom: 8px; color: var(--muted); }
+  a, .ref { color: var(--hi); cursor: pointer; text-decoration: none; }
+  a:hover, .ref:hover { text-decoration: underline; }
+  .badge { display: inline-block; padding: 0 8px; border-radius: 10px; color: #fff; background: var(--c);
+           font-size: 11.5px; margin-left: 6px; vertical-align: middle; white-space: nowrap; }
+  .badge.join { background: #fff; color: var(--text); border: 1px solid var(--muted); }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  td { padding: 3px 8px 3px 0; border-bottom: 1px solid #eef0f2; vertical-align: top; }
+  tr.click { cursor: pointer; } tr.click:hover td { background: #f3f7fd; }
+  td.t { color: var(--muted); white-space: nowrap; }
+  code, pre { font: 12px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  code { background: #f3f4f6; padding: 1px 4px; border-radius: 4px; word-break: break-word; }
+  pre { background: #f3f4f6; padding: 9px 11px; border-radius: 6px; overflow: auto; white-space: pre-wrap; margin: 4px 0; }
+  ol.steps { padding-left: 20px; margin: 4px 0; } ol.steps li { margin-bottom: 6px; }
+  ul.tree { list-style: none; padding-left: 16px; margin: 4px 0; border-left: 1px dashed var(--line); }
+  ul.tree.top { padding-left: 0; border-left: none; }
+  ul.tree li { margin: 5px 0; }
+  .src { color: var(--muted); font-size: 12.5px; }
+  details summary { cursor: pointer; color: var(--muted); margin-top: 14px; }
+  .tables div { margin: 3px 0; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>FundLens column lineage</h1>
+    <p class="sub">N-PORT {{ quarter }} &middot; generated {{ generated }} by <code>fundlens lineage --columns</code>,
+      traced from the SQL in <code>sql/</code> with sqlglot. Click a table, then one of its columns.
+      Scroll to zoom, drag to move. The <a href="{{ table_page }}">table lineage</a> page also shows the
+      source files and the engine.</p>
+    <div class="bar">
+      <button id="fit" title="Fit the graph to the window">Fit</button>
+      <button id="zin" title="Zoom in">+</button>
+      <button id="zout" title="Zoom out">&minus;</button>
+      <label><input type="checkbox" id="focus" checked> Focus: show only the selected path</label>
+      <button id="clear">Clear selection</button>
+      <span class="legend">
+        <span style="--c: var(--k-passed)">passed through</span>
+        <span style="--c: var(--k-renamed)">renamed</span>
+        <span style="--c: var(--k-cast)">cast</span>
+        <span style="--c: var(--k-computed)">computed</span>
+        <span style="--c: var(--k-constant)">constant</span>
+        <span style="--c: var(--k-loaded)">loaded from file</span>
+        <span style="--c: transparent">&#8904; joined in</span>
+      </span>
+    </div>
+  </header>
+  <div id="stage"><svg id="graph" role="img" aria-label="Column lineage graph"></svg></div>
+</main>
+<aside id="panel"></aside>
+<script type="application/json" id="lineage-data">{{ data|safe }}</script>
+<script>
+(() => {
+  const tables = JSON.parse(document.getElementById("lineage-data").textContent);
+  const byId = Object.fromEntries(tables.map(t => [t.id, t]));
+  tables.forEach(t => { t.col = Object.fromEntries(t.columns.map(c => [c.name, c])); });
+  const downT = Object.fromEntries(tables.map(t => [t.id, []]));
+  tables.forEach(t => t.upstream.forEach(u => downT[u].push(t.id)));
+
+  // Column graph. A key is "table|column"; column "*" stands for "the rows of the table" (count(*)).
+  const key = (t, c) => `${t}|${c}`;
+  const split = k => { const i = k.indexOf("|"); return [k.slice(0, i), k.slice(i + 1)]; };
+  const colUp = {}, colDown = {};
+  tables.forEach(t => t.columns.forEach(c => {
+    const k = key(t.id, c.name);
+    colUp[k] = c.sources.map(([st, sc]) => key(st, sc));
+    colUp[k].forEach(u => (colDown[u] ||= []).push(k));
+  }));
+  const walk = (start, next) => {
+    const seen = new Set(), stack = [...(next(start) || [])];
+    while (stack.length) { const x = stack.pop(); if (!seen.has(x)) { seen.add(x); stack.push(...(next(x) || [])); } }
+    return seen;
+  };
+
+  const KIND = {"passed through": "passed", "renamed": "renamed", "cast": "cast", "computed": "computed",
+                "constant": "constant", "loaded": "loaded"};
+  const SHORT = {"passed through": "same", "renamed": "renamed", "cast": "cast", "computed": "computed",
+                 "constant": "constant", "loaded": "file"};
+  const kc = kind => `var(--k-${KIND[kind]})`;
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+  const badge = c => `<span class="badge" style="--c: ${kc(c.kind)}">${c.kind === "loaded" ? "loaded from file" : c.kind}</span>`
+    + (c.joined ? `<span class="badge join" title="comes from a joined table">&#8904; joined in</span>` : "");
+
+  // ---- state -------------------------------------------------------------------------------
+  const state = {table: null, column: null, focus: true};
+
+  function view() {
+    // Which tables are lit, which columns each lit table lists, and the column edges.
+    const rows = {}, colEdges = [];
+    let lit = null;
+    if (state.table && state.column) {
+      const k = key(state.table, state.column);
+      const path = new Set([k, ...walk(k, x => colUp[x]), ...walk(k, x => colDown[x])]);
+      lit = new Set();
+      path.forEach(p => { const [t, c] = split(p); lit.add(t); (rows[t] ||= new Set()).add(c); });
+      path.forEach(p => (colUp[p] || []).forEach(u => { if (path.has(u)) colEdges.push([u, p]); }));
+    } else if (state.table) {
+      lit = new Set([state.table, ...walk(state.table, x => byId[x].upstream), ...walk(state.table, x => downT[x])]);
+      rows[state.table] = new Set(byId[state.table].columns.map(c => c.name));
+    }
+    return {lit, rows, colEdges};
+  }
+
+  // ---- drawing -----------------------------------------------------------------------------
+  const svg = document.getElementById("graph"), stage = document.getElementById("stage");
+  const NS = "http://www.w3.org/2000/svg";
+  const W = 214, HEAD = 42, ROW = 19, GX = 56, GY = 16;
+  const el = (tag, attrs, parent) => {
+    const e = document.createElementNS(NS, tag);
+    Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v));
+    parent.appendChild(e); return e;
+  };
+  let content = {w: 0, h: 0};
+
+  function draw() {
+    const {lit, rows, colEdges} = view();
+    svg.replaceChildren();
+    const shown = tables.filter(t => !(state.focus && lit && !lit.has(t.id)));
+    const shownIds = new Set(shown.map(t => t.id));
+    // Depth among the shown tables only, so a focused path packs into as few columns as it needs.
+    const depth = {};
+    shown.forEach(t => { depth[t.id] = Math.max(-1, ...t.upstream.filter(u => shownIds.has(u)).map(u => depth[u])) + 1; });
+    const cols = [];
+    shown.forEach(t => (cols[depth[t.id]] ||= []).push(t));
+    const pos = {};
+    const rowList = t => {
+      if (!rows[t.id]) return [];
+      const names = t.columns.map(c => c.name).filter(n => rows[t.id].has(n));
+      return rows[t.id].has("*") ? [...names, "*"] : names;
+    };
+    const heights = cols.map(col => col.reduce((s, t) => s + HEAD + (rowList(t).length ? rowList(t).length * ROW + 8 : 0) + GY, -GY));
+    const tallest = Math.max(...heights);
+    cols.forEach((col, d) => {
+      let y = (tallest - heights[d]) / 2;
+      col.forEach(t => {
+        const list = rowList(t), h = HEAD + (list.length ? list.length * ROW + 8 : 0);
+        pos[t.id] = {x: d * (W + GX), y, h, list};
+        y += h + GY;
+      });
+    });
+    content = {w: cols.length * (W + GX) - GX, h: tallest};
+
+    const curve = (x1, y1, x2, y2, cls) => {
+      const mx = (x1 + x2) / 2;
+      return el("path", {class: cls, d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`}, svg);
+    };
+    const rowY = (t, c) => { const p = pos[t], i = p.list.indexOf(c); return p.y + HEAD + i * ROW + ROW / 2 + 2; };
+    shown.forEach(t => t.upstream.filter(u => shownIds.has(u)).forEach(u => {
+      const a = pos[u], b = pos[t.id];
+      const on = !lit || (lit.has(u) && lit.has(t.id));
+      curve(a.x + W, a.y + HEAD / 2, b.x, b.y + HEAD / 2, "edge" + (on && !colEdges.length ? "" : " dim"));
+    }));
+    colEdges.forEach(([u, p]) => {
+      const [ut, uc] = split(u), [pt, pc] = split(p);
+      if (pos[ut] && pos[pt]) curve(pos[ut].x + W, rowY(ut, uc), pos[pt].x, rowY(pt, pc), "edge col");
+    });
+
+    shown.forEach(t => {
+      const p = pos[t.id];
+      const g = el("g", {class: "node" + (t.id === state.table ? " sel" : "") + (lit && !lit.has(t.id) ? " dim" : ""),
+                         transform: `translate(${p.x},${p.y})`, style: `--c: var(--${t.layer})`}, svg);
+      el("rect", {class: "box", width: W, height: p.h, rx: 6}, g);
+      el("rect", {class: "stripe", width: 5, height: p.h - 2, x: 1, y: 1, rx: 2}, g);
+      el("text", {x: 13, y: 18}, g).textContent = t.id.length > 29 ? t.id.slice(0, 28) + "…" : t.id;
+      el("text", {x: 13, y: 34, class: "meta"}, g).textContent =
+        `${t.columns.length} columns` + (t.rows != null ? ` · ${t.rows.toLocaleString("en-US")} rows` : "");
+      el("title", {}, g).textContent = t.id;
+      g.addEventListener("click", ev => { ev.stopPropagation(); if (!moved) select(t.id, null); });
+      p.list.forEach((name, i) => {
+        const c = t.col[name], y = HEAD + i * ROW;
+        const r = el("g", {class: "row" + (t.id === state.table && name === state.column ? " sel" : "")}, g);
+        el("rect", {class: "hit", x: 6, y: y + 2, width: W - 8, height: ROW}, r);
+        if (c) el("circle", {cx: 16, cy: y + ROW / 2 + 2, r: 4, fill: kc(c.kind)}, r);
+        const label = name === "*" ? "(row count)" : name;
+        el("text", {x: 26, y: y + ROW / 2 + 6}, r).textContent =
+          (label.length > 22 ? label.slice(0, 21) + "…" : label) + (c && c.joined ? " ⋈" : "");
+        if (c) el("text", {x: W - 8, y: y + ROW / 2 + 6, class: "kind", "text-anchor": "end"}, r).textContent = SHORT[c.kind];
+        if (c) r.addEventListener("click", ev => { ev.stopPropagation(); if (!moved) select(t.id, name); });
+      });
+    });
+  }
+
+  // ---- zoom and pan (the SVG viewBox is the camera) ----------------------------------------
+  let vb = {x: 0, y: 0, w: 1, h: 1};
+  const apply = () => svg.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+  function fit() {
+    const r = stage.getBoundingClientRect(), pad = 24;
+    // Never enlarge past 100 %: a short path stays at reading size instead of filling the screen.
+    const s = Math.max((content.w + 2 * pad) / r.width, (content.h + 2 * pad) / r.height, 1);
+    vb = {w: r.width * s, h: r.height * s, x: 0, y: 0};
+    vb.x = (content.w - vb.w) / 2; vb.y = (content.h - vb.h) / 2;
+    apply();
+  }
+  function zoom(factor, cx, cy) {
+    const r = stage.getBoundingClientRect();
+    const px = vb.x + (cx - r.left) / r.width * vb.w, py = vb.y + (cy - r.top) / r.height * vb.h;
+    vb.w *= factor; vb.h *= factor;
+    vb.x = px - (cx - r.left) / r.width * vb.w; vb.y = py - (cy - r.top) / r.height * vb.h;
+    apply();
+  }
+  const centre = () => { const r = stage.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  stage.addEventListener("wheel", ev => { ev.preventDefault(); zoom(ev.deltaY > 0 ? 1.15 : 1 / 1.15, ev.clientX, ev.clientY); }, {passive: false});
+  let drag = null, moved = false;
+  stage.addEventListener("mousedown", ev => { if (ev.button === 0) { drag = {x: ev.clientX, y: ev.clientY, vb: {...vb}}; moved = false; } });
+  window.addEventListener("mousemove", ev => {
+    if (!drag) return;
+    const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+    if (!moved && Math.hypot(dx, dy) < 4) return;
+    moved = true; stage.classList.add("dragging");
+    const r = stage.getBoundingClientRect();
+    vb.x = drag.vb.x - dx / r.width * vb.w; vb.y = drag.vb.y - dy / r.height * vb.h; apply();
+  });
+  window.addEventListener("mouseup", () => { drag = null; stage.classList.remove("dragging"); setTimeout(() => { moved = false; }, 0); });
+  svg.addEventListener("click", () => { if (!moved) select(null, null); });
+  document.getElementById("fit").onclick = fit;
+  document.getElementById("zin").onclick = () => zoom(1 / 1.25, ...centre());
+  document.getElementById("zout").onclick = () => zoom(1.25, ...centre());
+  document.getElementById("clear").onclick = () => select(null, null);
+  document.getElementById("focus").onchange = ev => { state.focus = ev.target.checked; draw(); fit(); };
+  window.addEventListener("resize", fit);
+
+  // ---- side panel --------------------------------------------------------------------------
+  const panel = document.getElementById("panel");
+  const tlink = id => `<a data-t="${esc(id)}">${esc(id)}</a>`;
+  const clink = (t, c) => c === "*" ? `<a data-t="${esc(t)}">${esc(t)}</a> <span class="src">(its rows, counted)</span>`
+    : `<a data-t="${esc(t)}" data-c="${esc(c)}">${esc(t)}.<b>${esc(c)}</b></a>`;
+  const LAYER_ORDER = ["gold", "silver", "ref", "bronze"];
+
+  function how(t, c) {
+    if (c.kind === "loaded") return `<p>Loaded as text, unchanged: ${esc(c.note)}.</p>`;
+    if (c.kind === "constant" && c.note) return `<p>Set by the load: ${esc(c.note)}.</p>`;
+    if (t.layer === "ref") return `<p>From ${esc(c.note)}: <code>${esc(c.formula)}</code></p>`;
+    const steps = c.steps.map(s => `<li>in <code>${esc(s.at)}</code>: <code>${esc(s.sql)}</code></li>`);
+    steps.push(`<li>${steps.length ? "then the final select" : "select"}: <code>${esc(c.formula)}</code></li>`);
+    return `<ol class="steps">${steps.join("")}</ol>`
+      + (c.joined ? `<p class="src">Joined in through:</p><pre>${esc(c.joined)}</pre>` : "");
+  }
+
+  function tree(k, seen) {
+    const ups = colUp[k] || [];
+    if (!ups.length) return "";
+    return `<ul class="tree">${ups.map(u => {
+      const [t, c] = split(u), col = byId[t] && byId[t].col[c];
+      const again = seen.has(u); seen.add(u);
+      const what = !col ? "" : col.kind === "loaded" ? `<span class="src">from ${esc(col.note.split(",")[0])}</span>`
+        : col.kind === "passed through" ? "" : `<code>${esc(col.formula)}</code>`;
+      return `<li>${clink(t, c)} ${col ? badge(col) : ""} ${what}`
+        + (again ? ` <span class="src">(traced above)</span>` : tree(u, seen)) + "</li>";
+    }).join("")}</ul>`;
+  }
+
+  function renderPanel() {
+    if (!state.table) {
+      panel.innerHTML = `<h2>Pick a table</h2>
+        <p class="hint">Click a table in the graph or below to see its columns, then click a column to trace
+          it back to the delivered files. Every column is tagged with how it is made.</p>
+        ${LAYER_ORDER.map(layer => `<h3>${layer}</h3><div class="tables">${tables.filter(t => t.layer === layer)
+          .map(t => `<div>${tlink(t.id)} <span class="src">${t.columns.length} columns</span></div>`).join("")}</div>`).join("")}`;
+      return;
+    }
+    const t = byId[state.table];
+    if (!state.column) {
+      panel.innerHTML = `<div class="crumbs"><a data-t="">All tables</a> › ${esc(t.id)}</div>
+        <h2>${esc(t.id)}<span class="badge" style="--c: var(--${t.layer})">${t.layer}</span></h2>
+        <p>${esc(t.description)}</p>
+        <p class="src">${t.rows != null ? `<b>${t.rows.toLocaleString("en-US")}</b> rows${t.layer === "ref" ? "" : " in {{ quarter }}"}` : ""}${t.detail ? ` · ${esc(t.detail)}` : ""}</p>
+        <p class="src">Built from: ${t.upstream.length ? t.upstream.map(tlink).join(", ") : "the delivered file"}
+          · Feeds: ${downT[t.id].length ? downT[t.id].map(tlink).join(", ") : "the engine (fundlens run)"}</p>
+        <h3>Columns (${t.columns.length}): click one to trace it</h3>
+        <table>${t.columns.map(c => `<tr class="click" data-t="${esc(t.id)}" data-c="${esc(c.name)}">
+          <td><span class="kdot" style="--c: ${kc(c.kind)}"></span>${esc(c.name)}${c.joined ? " ⋈" : ""}</td>
+          <td class="t">${esc(c.type)}</td><td class="t">${c.kind === "loaded" ? "file" : c.kind}</td></tr>`).join("")}</table>
+        ${t.sql ? `<details><summary>SQL</summary><pre>${esc(t.sql)}</pre></details>` : ""}`;
+      return;
+    }
+    const c = t.col[state.column], k = key(t.id, c.name);
+    const users = colDown[k] || [];
+    panel.innerHTML = `<div class="crumbs"><a data-t="">All tables</a> › ${tlink(t.id)} › ${esc(c.name)}</div>
+      <h2>${esc(t.id)}.<b>${esc(c.name)}</b></h2>
+      <p>${badge(c)} <span class="src">${esc(c.type)}</span></p>
+      <h3>How it is made</h3>${how(t, c)}
+      <h3>Where it comes from</h3>
+      ${(colUp[k] || []).length ? `<ul class="tree top"><li>${clink(t.id, c.name)}${tree(k, new Set())}</li></ul>`
+        : `<p class="hint">${c.kind === "loaded" ? "This is where the trace starts: the delivered file." : "Nothing upstream: the value is set here."}</p>`}
+      <h3>Used by (${users.length + c.engine.length})</h3>
+      ${users.map(u => clink(...split(u))).join("<br>")}
+      ${c.engine.length ? `<p class="src">Read by the engine (<code>fundlens run</code>) in ${c.engine.map(f => `<code>sql/engine/${esc(f)}</code>`).join(", ")}</p>` : ""}
+      ${users.length || c.engine.length ? "" : `<p class="hint">Nothing reads it yet.</p>`}
+      <details><summary>SQL of ${esc(t.id)}</summary><pre>${esc(t.sql || "-- loaded by fundlens ingest")}</pre></details>`;
+  }
+  panel.addEventListener("click", ev => {
+    const a = ev.target.closest("[data-t]");
+    if (a) select(a.dataset.t || null, a.dataset.c || null);
+  });
+
+  function select(table, column) {
+    state.table = table && byId[table] ? table : null;
+    state.column = state.table && column && byId[state.table].col[column] ? column : null;
+    draw(); fit(); renderPanel();
+    const hash = state.table ? "#" + encodeURIComponent(state.table) + (state.column ? "/" + encodeURIComponent(state.column) : "") : " ";
+    history.replaceState(null, "", hash);
+  }
+  const fromHash = () => {
+    const [t, c] = decodeURIComponent(location.hash.slice(1)).split("/");
+    select(t || null, c || null);
+  };
+  window.addEventListener("hashchange", fromHash);
+  fromHash();
+})();
+</script>
+</body>
+</html>

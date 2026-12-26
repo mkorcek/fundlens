@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fundlens"
+version = "0.1.0"
+description = "Look through US funds/ETFs to the companies you really own (SEC N-PORT data)."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    # duckdb 2.x wheels need AVX; the development machine has none. See DECISIONS.md #3.
+    "duckdb>=1.5,<2",
+    "jinja2>=3.1",
+    # SQL parser for the column-level lineage page; its API moves between major versions.
+    "sqlglot>=30,<31",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+fundlens = "fundlens.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+fundlens = ["templates/*.j2"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# E/W pycodestyle, F pyflakes, I isort, B bugbear, UP pyupgrade, SIM simplify
+select = ["E", "W", "F", "I", "B", "UP", "SIM"]

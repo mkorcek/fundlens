@@ -1,0 +1,23 @@
+# Data and outputs are never committed
+data/
+reports/
+scratch/
+
+# Python
+.venv/
+
+# Machine-specific settings
+fundlens.local.toml
+
+# Local Claude Code skills (one is a copy of a third-party repo)
+.claude/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store

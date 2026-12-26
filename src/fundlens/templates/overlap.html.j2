@@ -1,0 +1,44 @@
+{% extends "base.html.j2" %}
+{% block title %}Overlap{% endblock %}
+{% block heading %}
+<h1>How alike your funds are</h1>
+<p class="lede">Overlap of two funds is the share of their equity holdings they have in common:
+  for every company both hold, the smaller of the two weights (% of net assets), added up. 100%
+  would mean identical stock portfolios; 0% means no company in common.</p>
+{% endblock %}
+{% block content %}
+{% if r.funds | length < 2 %}
+<p class="card">Overlap needs at least two funds that could be looked through.</p>
+{% else %}
+<div class="table-wrap" style="max-width: {{ 160 + 150 * (r.funds | length) }}px"><table>
+  <tr><th></th>{% for f in r.funds %}<th class="n"><span class="dot" style="background: {{ fund_colour[f.ticker] }}"></span>{{ f.ticker }}</th>{% endfor %}</tr>
+  {% for row in matrix %}
+  {% set a = r.funds[loop.index0] %}
+  <tr><th><span class="dot" style="background: {{ fund_colour[a.ticker] }}"></span>{{ a.ticker }}</th>
+    {% for cell in row %}
+    {% if cell.overlap %}
+    <td class="n" style="background: rgba(31, 95, 191, {{ '%.2f' | format(cell.shade * 0.85) }}); color: {{ '#fff' if cell.shade > 0.5 else 'inherit' }}">
+      <b>{{ cell.overlap.overlap_pct | pct(1) }}</b><br><span style="font-size: 12px; opacity: .85">{{ '{:,}'.format(cell.overlap.shared_count) }} shared</span></td>
+    {% else %}<td class="n muted">—</td>{% endif %}
+    {% endfor %}</tr>
+  {% endfor %}
+</table></div>
+
+<h2>Pairs, most alike first</h2>
+{% for o in r.overlaps %}
+<div class="card" style="margin-bottom: 12px">
+  <b>{{ o.fund_a }} and {{ o.fund_b }}</b>: {{ o.overlap_pct | pct(1) }} overlap,
+  {{ '{:,}'.format(o.shared_count) }} companies in common.
+  {% if o.top_shared %}
+  <table style="margin-top: 8px">
+    <tr><th>Top shared companies</th><th class="n">Weight in {{ o.fund_a }}</th><th class="n">Weight in {{ o.fund_b }}</th><th class="n">Counts toward overlap</th></tr>
+    {% for s in o.top_shared %}
+    <tr><td>{{ s.issuer_name }}</td><td class="n">{{ s.weight_a | pct }}</td><td class="n">{{ s.weight_b | pct }}</td>
+      <td class="n">{{ [s.weight_a, s.weight_b] | min | pct }}</td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

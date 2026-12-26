@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FundLens lineage, {{ quarter }}</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --text: #1d2329; --muted: #5f6b76; --line: #d9dde1;
+    --source: #6b7680; --bronze: #a8662f; --ref: #2f8a83; --silver: #6f7f8f; --gold: #b38b12; --engine: #7a4fb5;
+    --hi: #1f6feb;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         color: var(--text); background: var(--bg); display: flex; height: 100vh; }
+  main { flex: 1 1 auto; overflow: auto; padding: 20px 24px; }
+  aside { flex: 0 0 min(500px, 40vw); background: var(--panel); border-left: 1px solid var(--line);
+          overflow: auto; padding: 20px 24px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; color: var(--muted); }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px;
+                         border-radius: 2px; margin-right: 6px; background: var(--c); }
+  svg { display: block; }
+  .node { cursor: pointer; }
+  .node rect { fill: var(--panel); stroke: var(--c); stroke-width: 1.5; rx: 6; }
+  .node .bar { fill: var(--c); stroke: none; }
+  .node text { font-size: 12.5px; fill: var(--text); }
+  .node text.rows { fill: var(--muted); font-size: 11px; }
+  .node:hover rect { stroke-width: 2.5; }
+  .edge { fill: none; stroke: #aab3bb; stroke-width: 1.4; }
+  .dim { opacity: 0.18; }
+  .node.sel rect { stroke: var(--hi); stroke-width: 3; }
+  .edge.lit { stroke: var(--hi); stroke-width: 2.2; }
+  .layer-label { font-size: 11px; fill: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; color: #fff;
+           background: var(--c); font-size: 12px; margin-left: 6px; vertical-align: middle; }
+  aside h2 { font-size: 17px; margin: 0 0 6px; word-break: break-all; }
+  aside h3 { font-size: 13px; margin: 18px 0 6px; text-transform: uppercase; letter-spacing: .05em;
+             color: var(--muted); }
+  .facts { color: var(--muted); word-break: break-all; }
+  .links a { margin-right: 10px; }
+  a, .ref { color: var(--hi); cursor: pointer; text-decoration: none; }
+  a:hover, .ref:hover { text-decoration: underline; }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  td { padding: 2px 8px 2px 0; border-bottom: 1px solid #eef0f2; vertical-align: top; }
+  td:last-child { color: var(--muted); }
+  pre { background: #f3f4f6; padding: 10px 12px; border-radius: 6px; overflow: auto;
+        font: 12px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; }
+  .hint { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>FundLens data lineage</h1>
+  <p class="sub">N-PORT {{ quarter }} &middot; generated {{ generated }} by <code>fundlens lineage</code>
+    from the SQL in <code>sql/</code>, the ingest code and the database. Click a table to trace it.</p>
+  <div class="legend">
+    <span style="--c: var(--source)">source file</span>
+    <span style="--c: var(--bronze)">bronze</span>
+    <span style="--c: var(--ref)">ref</span>
+    <span style="--c: var(--silver)">silver</span>
+    <span style="--c: var(--gold)">gold</span>
+    <span style="--c: var(--engine)">engine</span>
+  </div>
+  <svg id="graph" role="img" aria-label="Lineage graph"></svg>
+</main>
+<aside id="panel">
+  <h2>Pick a table</h2>
+  <p class="hint">Click any box to highlight everything it is built from and everything built
+    from it, and to see its columns, its row count for {{ quarter }} and the SQL behind it.
+    Table names inside the SQL are links too. Click the background to clear.</p>
+</aside>
+<script type="application/json" id="lineage-data">{{ data|safe }}</script>
+<script>
+(() => {
+  const nodes = JSON.parse(document.getElementById("lineage-data").textContent);
+  const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
+  const down = Object.fromEntries(nodes.map(n => [n.id, []]));
+  nodes.forEach(n => n.upstream.forEach(u => down[u].push(n.id)));
+
+  // Layout: one column per depth, boxes stacked in build order.
+  const W = 196, H = 46, GX = 46, GY = 16, TOP = 30, LEFT = 4;
+  const columns = [];
+  nodes.forEach(n => (columns[n.depth] ||= []).push(n));
+  const tallest = Math.max(...columns.map(c => c.length));
+  columns.forEach((col, d) => col.forEach((n, i) => {  // columns centred on the tallest one
+    n.x = LEFT + d * (W + GX); n.y = TOP + (i + (tallest - col.length) / 2) * (H + GY);
+  }));
+  const svg = document.getElementById("graph");
+  const NS = "http://www.w3.org/2000/svg";
+  const width = LEFT + columns.length * (W + GX) - GX + 8, height = TOP + tallest * (H + GY);
+  svg.setAttribute("width", width); svg.setAttribute("height", height);
+  const el = (tag, attrs, parent) => {
+    const e = document.createElementNS(NS, tag);
+    Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v));
+    parent.appendChild(e); return e;
+  };
+  const colour = layer => `var(--${layer})`;
+
+  columns.forEach((col, d) => {
+    const layers = [...new Set(col.map(n => n.layer))].join(" / ");
+    el("text", {x: LEFT + d * (W + GX), y: 14, class: "layer-label"}, svg).textContent = layers;
+  });
+  const edges = [];
+  nodes.forEach(n => n.upstream.forEach(u => {
+    const a = byId[u], x1 = a.x + W, y1 = a.y + H / 2, x2 = n.x, y2 = n.y + H / 2, mx = (x1 + x2) / 2;
+    const path = el("path", {class: "edge", d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`}, svg);
+    edges.push({from: u, to: n.id, path});
+  }));
+  nodes.forEach(n => {
+    const g = el("g", {class: "node", transform: `translate(${n.x},${n.y})`, style: `--c: ${colour(n.layer)}`}, svg);
+    el("rect", {width: W, height: H}, g);
+    el("rect", {class: "bar", width: 5, height: H - 2, x: 1, y: 1}, g);
+    el("text", {x: 14, y: 19}, g).textContent = n.id.length > 28 ? n.id.slice(0, 27) + "…" : n.id;
+    el("text", {x: 14, y: 36, class: "rows"}, g).textContent =
+      n.rows != null ? `${n.rows.toLocaleString("en-US")} rows` : (n.layer === "source" ? "file" : n.layer === "engine" ? "reads gold, writes reports" : "not built");
+    el("title", {}, g).textContent = n.id;
+    g.addEventListener("click", ev => { ev.stopPropagation(); select(n.id); });
+    n.g = g;
+  });
+  svg.addEventListener("click", () => select(null));
+
+  const walk = (start, next) => {
+    const seen = new Set(), stack = [...next(start)];
+    while (stack.length) { const id = stack.pop(); if (!seen.has(id)) { seen.add(id); stack.push(...next(id)); } }
+    return seen;
+  };
+  const esc = s => s.replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+  const link = id => `<a data-id="${esc(id)}">${esc(id)}</a>`;
+  const panel = document.getElementById("panel");
+  const initialPanel = panel.innerHTML;
+
+  function select(id, scroll = true) {
+    if (!id || !byId[id]) {
+      nodes.forEach(n => n.g.classList.remove("dim", "sel"));
+      edges.forEach(e => e.path.classList.remove("dim", "lit"));
+      panel.innerHTML = initialPanel; history.replaceState(null, "", " "); return;
+    }
+    const n = byId[id];
+    const ups = walk(id, x => byId[x].upstream), downs = walk(id, x => down[x]);
+    const lit = new Set([id, ...ups, ...downs]);
+    nodes.forEach(m => { m.g.classList.toggle("dim", !lit.has(m.id)); m.g.classList.toggle("sel", m.id === id); });
+    edges.forEach(e => {
+      const on = (ups.has(e.from) && (ups.has(e.to) || e.to === id)) || ((e.from === id || downs.has(e.from)) && downs.has(e.to));
+      e.path.classList.toggle("lit", on); e.path.classList.toggle("dim", !on);
+    });
+    const sql = n.sql ? esc(n.sql).replace(/\b(bronze|ref|silver|gold)\.(&quot;|")?([A-Za-z_][A-Za-z0-9_]*)(&quot;|")?/g,
+      (m, s, q1, t) => byId[`${s}.${t}`] ? `<span class="ref" data-id="${s}.${t}">${m}</span>` : m) : "";
+    panel.innerHTML = `
+      <h2>${esc(n.id)}<span class="badge" style="--c: ${colour(n.layer)}">${n.layer}</span></h2>
+      <p>${esc(n.description)}</p>
+      <p class="facts">${n.rows != null ? `<b>${n.rows.toLocaleString("en-US")}</b> rows${n.layer === "ref" ? "" : " in {{ quarter }}"}` : ""}${n.detail ? `<br>${esc(n.detail)}` : ""}</p>
+      <h3>Built from (${ups.size})</h3>
+      <div class="links">${n.upstream.length ? n.upstream.map(link).join("") : "<span class='hint'>nothing: a source</span>"}
+        ${ups.size > n.upstream.length ? `<br><span class="hint">and further up: ${[...ups].filter(u => !n.upstream.includes(u)).map(link).join(" ")}</span>` : ""}</div>
+      <h3>Feeds (${downs.size})</h3>
+      <div class="links">${down[id].length ? down[id].map(link).join("") : "<span class='hint'>nothing yet: an end table</span>"}</div>
+      ${n.columns.length ? `<h3>Columns (${n.columns.length})</h3><table>${n.columns.map(([c, t]) => `<tr><td>${esc(c)}</td><td>${esc(t)}</td></tr>`).join("")}</table>` : ""}
+      ${sql ? `<h3>SQL</h3><pre>${sql}</pre>` : ""}`;
+    history.replaceState(null, "", "#" + encodeURIComponent(id));
+    if (scroll) n.g.scrollIntoView({block: "nearest", inline: "nearest", behavior: "smooth"});
+  }
+  panel.addEventListener("click", ev => { const id = ev.target.dataset && ev.target.dataset.id; if (id) select(id); });
+  const fromHash = scroll => location.hash.length > 1 && select(decodeURIComponent(location.hash.slice(1)), scroll);
+  window.addEventListener("hashchange", () => fromHash(true));
+  fromHash(false);  // on load the graph stays at its start
+})();
+</script>
+</body>
+</html>

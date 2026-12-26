@@ -1,0 +1,116 @@
+"""Read the investor's portfolio and resolve each ticker to an SEC series and its filing.
+
+A ticker that is not in the SEC ticker map, or whose series has no filing in the quarter, is not
+an error that stops the run: it comes back with a status, so the data quality report can show it
+and the rest of the portfolio is still looked through.
+"""
+
+from __future__ import annotations
+
+import csv
+from dataclasses import dataclass
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from pathlib import Path
+
+import duckdb
+
+from fundlens.config import PROJECT_ROOT
+
+ENGINE_SQL_DIR = PROJECT_ROOT / "sql" / "engine"
+PORTFOLIO_COLUMNS = ["ticker", "amount_usd"]
+CENT = Decimal("0.01")
+
+
+class PortfolioError(ValueError):
+    """The portfolio file cannot be read as ticker,amount_usd rows."""
+
+
+@dataclass(frozen=True)
+class Position:
+    ticker: str
+    amount_usd: Decimal
+
+
+@dataclass(frozen=True)
+class FundFiling:
+    series_id: str
+    series_name: str
+    accession_number: str
+    cik: str
+    sub_type: str
+    report_date: date
+    net_assets: Decimal
+
+
+@dataclass(frozen=True)
+class ResolvedPosition:
+    ticker: str
+    amount_usd: Decimal
+    series_id: str | None  # None: ticker not in the SEC ticker map
+    filing: FundFiling | None  # None: no filing for the series in this quarter
+
+    @property
+    def status(self) -> str:
+        if self.series_id is None:
+            return "unknown_ticker"
+        if self.filing is None:
+            return "no_filing"
+        return "ok"
+
+
+def read_portfolio(path: Path) -> list[Position]:
+    with path.open(newline="", encoding="utf-8-sig") as handle:  # -sig drops an Excel BOM
+        rows = list(csv.reader(handle))
+    header = [c.strip().lower() for c in rows[0]] if rows else []
+    if header != PORTFOLIO_COLUMNS:
+        raise PortfolioError(f"{path.name}: header must be ticker,amount_usd, got {header}")
+    positions: list[Position] = []
+    for line, row in enumerate(rows[1:], start=2):  # line 1 is the header
+        if not any(cell.strip() for cell in row):
+            continue  # blank line
+        if len(row) != 2:
+            raise PortfolioError(f"{path.name} line {line}: expected 2 values, got {len(row)}")
+        ticker, raw_amount = row[0].strip().upper(), row[1].strip().replace(",", "")
+        if not ticker:
+            raise PortfolioError(f"{path.name} line {line}: empty ticker")
+        try:
+            amount = Decimal(raw_amount).quantize(CENT, rounding=ROUND_HALF_UP)
+        except InvalidOperation:
+            raise PortfolioError(
+                f"{path.name} line {line}: amount {raw_amount!r} is not a number"
+            ) from None  # "from None" hides the internal decimal error from the message
+        if not amount.is_finite() or amount <= 0:
+            raise PortfolioError(f"{path.name} line {line}: amount must be positive")
+        positions.append(Position(ticker, amount))
+    if not positions:
+        raise PortfolioError(f"{path.name}: no positions")
+    tickers = [p.ticker for p in positions]
+    if duplicates := sorted({t for t in tickers if tickers.count(t) > 1}):
+        raise PortfolioError(f"{path.name}: tickers listed more than once: {duplicates}")
+    return positions
+
+
+def resolve(
+    con: duckdb.DuckDBPyConnection, positions: list[Position], quarter: str
+) -> list[ResolvedPosition]:
+    """Resolve tickers set-based: positions go into a temp table that the SQL joins."""
+    con.execute(
+        "create or replace temp table portfolio_position "
+        "(position_no integer, ticker varchar, amount_usd decimal(18, 2))"
+    )
+    con.executemany(
+        "insert into portfolio_position values (?, ?, ?)",
+        [(i, p.ticker, p.amount_usd) for i, p in enumerate(positions)],
+    )
+    sql = (ENGINE_SQL_DIR / "01_resolve.sql").read_text(encoding="utf-8")
+    resolved = []
+    for row in con.execute(sql, {"quarter": quarter}).fetchall():
+        _, ticker, amount, series_id, *filing = row  # * collects the remaining columns
+        has_filing = filing[1] is not None
+        resolved.append(
+            ResolvedPosition(
+                ticker, amount, series_id, FundFiling(series_id, *filing) if has_filing else None
+            )
+        )
+    return resolved

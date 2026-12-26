@@ -1,0 +1,47 @@
+import re
+from decimal import Decimal
+from pathlib import Path
+
+from fundlens.engine import LookThrough
+from fundlens.report import REPORTS, edgar_url, pct, usd, write_reports
+
+
+def test_number_formats() -> None:
+    assert usd(Decimal("1637.254")) == "$1,637.25"
+    assert usd(Decimal("-41.03")) == "-$41.03"
+    assert usd(Decimal("-0.001")) == "$0.00"  # no "-$0.00"
+    assert usd(Decimal("1671231561960.4"), cents=False) == "$1,671,231,561,960"
+    assert pct(Decimal("8.18625")) == "8.19%"
+    assert pct(Decimal("-0.0019")) == "0.00%"
+    assert pct(88.16, 1) == "88.2%"
+
+
+def test_edgar_url() -> None:
+    assert edgar_url("0000036405", "0000036405-26-000473") == (
+        "https://www.sec.gov/Archives/edgar/data/36405/000003640526000473/"
+    )
+
+
+def test_reports_are_written_self_contained_and_escaped(
+    two_funds: LookThrough, tmp_path: Path
+) -> None:
+    written = write_reports(two_funds, tmp_path, lineage=tmp_path / "lineage.html")
+    assert [p.name for p in written] == [f"{name}.html" for name in REPORTS]
+    pages = {p.stem: p.read_text() for p in written}
+    for name, html in pages.items():
+        # nothing is loaded from elsewhere: no external scripts, styles, images or fonts
+        assert not re.search(r"<(script|link|img)[^>]+(src|href)=", html), name
+        assert "url(" not in html, name
+        assert "30 Jun 2026" in html and "31 Jan 2026" in html, name  # as-of dates on every page
+        assert 'href="lineage.html"' in html, name
+    exposure = pages["exposure"]
+    assert "Y &amp; Sons &lt;Ltd&gt;" in exposure and "<Ltd>" not in exposure
+    assert "$1,100.00" in exposure and "22.00%" in exposure  # X Corp
+    assert "-$" not in exposure.split("Net other assets", 1)[1].split("</tr>", 1)[0]  # +$85
+    overlap = pages["overlap"]
+    assert "20.0%" in overlap and "1 shared" in overlap
+    quality = pages["data_quality"]
+    assert "UNK is not in the SEC ticker map" in quality
+    assert "series S3 has no N-PORT filing" in quality
+    assert "holdings sum to 97.00 %" in quality
+    assert "https://www.sec.gov/Archives/edgar/data/1/acc1/" in quality

@@ -1,0 +1,210 @@
+# Decisions
+
+Newest entries at the bottom. Each entry: date, decision, why, and what it affects.
+
+## 1. Agreed starting decisions (2026-12-06)
+Carried over from `CLAUDE.md`; change only with Martin's agreement.
+
+- **Python + DuckDB, local only.** Databricks later, so SQL stays portable (standard SQL; any
+  DuckDB-only construct is noted where used).
+- **Persona: private investor; US-registered funds only.** N-PORT does not cover European UCITS funds.
+- **Output: three self-contained HTML reports** (exposure, overlap, data quality), inline CSS/JS,
+  no CDN, open offline.
+- **Input: CSV `ticker,amount_usd`.** Tickers resolve to SEC series IDs via
+  `company_tickers_mf.json`; fund names are never keys.
+- **Filing choice per series:** latest `REPORT_DATE`; on a tie an amendment (`SUB_TYPE` ending `/A`)
+  beats the original; then latest `FILING_DATE`. Filings with an empty `SERIES_ID` are excluded.
+- **Exposure scope v1:** `ASSET_CAT` EC + EP with `PAYOFF_PROFILE = Long`. STIV, derivatives and
+  other categories are reported as separate buckets.
+- **Issuer key:** valid `ISSUER_LEI` → LEI borrowed via CUSIP-6 crosswalk → `CUSIP6:<6 chars>` →
+  `NAME:<upper name>`. Never key on issuer name when anything better exists.
+- **Raw data read as VARCHAR**, cast in the silver layer.
+
+## 2. Tooling (2026-12-06, Phase 0)
+- `uv` is not installed on this machine, so the environment is a standard `python -m venv .venv`
+  with `pip install -e ".[dev]"`. Python 3.12.3. Switching to `uv` later changes nothing in
+  `pyproject.toml`.
+- Package uses the `src/` layout (`src/fundlens`), installed in editable mode so tests import the
+  package the same way users do.
+- Ruff rules: pycodestyle, pyflakes, isort, bugbear, pyupgrade, simplify; line length 100.
+
+## 3. DuckDB pinned below 2.0 (2026-12-06, Phase 0)
+- **Finding:** `duckdb` 2.0.0 and 2.0.1 crash on import with `Illegal instruction`. The development
+  machine's CPU has no AVX/AVX2, and the 2.x wheels require it.
+  1.5.6 (latest 1.x) works, including `strptime('30-JUN-2026', '%d-%b-%Y')`.
+- **Decision:** `duckdb>=1.5,<2` in `pyproject.toml`.
+- **Impact:** none on the plan; nothing needed is 2.x-only. Revisit on newer hardware, or build
+  DuckDB from source if a 2.x feature is ever required. Databricks is unaffected.
+
+## 4. Raw data stays outside the project (2026-12-06, Phase 0)
+- **Decision:** the 2026q3 TSVs stay in `~/Downloads/Securities` for now (Martin). Machine-specific
+  paths go in a git-ignored `fundlens.local.toml` (`[paths] raw_dir = ...`), with
+  `fundlens.local.toml.example` committed as the template. `--raw-dir` on the CLI overrides it.
+- **Why:** no personal paths in committed code; a fresh clone falls back to `data/raw/<quarter>/`.
+  Ingest copies the five needed tables into `data/nport.duckdb`, so the TSVs are only read at load time.
+- **Precedence:** CLI argument > `fundlens.local.toml` > defaults in `config.py`.
+
+## 5. Bronze layer and ingest (2026-12-07, Phase 1)
+- **Bronze = the TSV as delivered.** Every column VARCHAR, column list taken from the file's own header
+  (no type sniffing), `quote=''` and `escape=''` because values contain apostrophes. Empty fields
+  load as NULL (DuckDB's default); the literal `N/A` stays text until silver. Lineage columns:
+  `dataset_quarter`, `source_file` (file name only, no local path), `loaded_at` (UTC, one per run).
+- **Idempotent per quarter:** each table is loaded in one transaction that deletes that quarter's
+  rows and inserts the file. A re-run replaces the quarter; other quarters are untouched.
+- **Row-count check:** loaded rows must equal the file's line count minus the header, counted on
+  the raw bytes; otherwise the table's transaction rolls back and ingest fails.
+- **Schema drift stops the load:** if a new file's header differs from the existing `bronze` table,
+  ingest fails and names the new and missing columns. Deciding how to handle drift is left to the
+  first quarter that shows it.
+- **Ticker map** `ref.fund_tickers` (ticker trimmed and upper-cased, empty ticker → NULL, CIK
+  zero-padded to 10) is replaced on every ingest when `data/reference/company_tickers_mf.json`
+  exists; when it is missing, ingest still loads the quarter and says how to get the file. It is
+  parsed set-based with `read_json` (row-by-row inserts took 98 s for 28,682 rows; now under 1 s).
+  The 2026-12-07 download has 28,682 rows, 1 without a symbol, 12,363 series, of which 10,311 have
+  a filing in 2026q3. VOO, QQQ, VUG and VTI resolve to the series IDs in PLAN.md.
+- **DuckDB-specific, bronze and ref layers only:** `read_csv(...)`, `read_json(...)` with the `->>` operator, and `SET preserve_insertion_order = false`
+  (lets large files stream without keeping row order, which bronze does not need).
+- **Measured on this machine (2026q3, 1.23 GB):** about 53 s per full ingest, peak memory about
+  1.5 GB. The database file is 552 MB after the first load and settles at about 977 MB after
+  re-runs, because DuckDB reuses freed blocks instead of shrinking the file.
+
+## 6. Profile as code (2026-12-07, Phase 2)
+- **Decision:** each profiling question is one file in `sql/profile/` with a `-- title:` and a
+  `-- why:` header; `fundlens profile --quarter <q>` runs them against the bronze layer and writes
+  `docs/data_profile.md` with every result table and the SQL behind it. The hand-written summary
+  and the rules to confirm live in `docs/data_profile_summary.md`, which the generator puts on top,
+  so refreshing the numbers never overwrites the commentary.
+- **Why:** every number in the profile is reproducible and traceable to a query, which is the point
+  of profiling before modelling; a new quarter is profiled with one command.
+- **DuckDB-specific in profiling SQL only:** `regexp_full_match`, `strptime`/`strftime`,
+  `count(*) filter (...)`, `$quarter` named parameters, `group by all`. The silver and gold SQL will use
+  portable forms where they exist.
+- **Revised crosswalk proposal (pending Martin):** the profile showed CUSIP-6 `464287` (iShares
+  Trust) carrying 48 LEIs, one per ETF, so "majority LEI wins" would mislabel holdings. The proposal
+  is now "borrow only when the prefix has exactly one LEI, or one LEI holds at least 90 % of its rows;
+  otherwise key on CUSIP6". See `docs/data_profile.md`, decision 2.
+
+## 7. Medallion layer names (2026-12-07, after Phase 2)
+- **Decision:** the DuckDB schemas are named `bronze` (TSVs as delivered, all VARCHAR, plus lineage),
+  `silver` (typed and cleaned) and `gold` (the tables the engine reads, such as
+  `gold.latest_filing` and `gold.fund_issuer_weight`), replacing `raw`, `stg` and `mart`. The
+  ticker map stays in `ref`.
+- **Why:** Martin asked for the medallion terms. "gold" rather than "golden", the usual term, which
+  also keeps the schema apart from the golden values used in testing.
+- **Unchanged:** "raw" still names the delivered TSV files on disk (`raw_dir`, `--raw-dir`,
+  `data/raw/<quarter>/`), since those are files, not database tables.
+
+## 8. Filing tie-breaker and CUSIP-6 crosswalk (2026-12-07, Martin)
+- **Filing tie-breaker:** after latest report date, amendment and latest filing date, the highest
+  `ACCESSION_NUMBER` wins. Two series (`S000096625`, `S000096626`) tie on everything else.
+- **CUSIP-6 crosswalk:** lend an LEI only when the prefix has exactly one LEI, or one LEI holds at
+  least 90 % of the prefix's equity rows; otherwise the holding keys on `CUSIP6:<prefix>`.
+- **Why:** a fund trust shares one prefix across its ETFs (iShares `464287` has 48 LEIs), so a plain
+  majority would label holdings of other ETFs with one ETF's LEI.
+- **Known cost:** Baker Hughes (`05722G100`) is filed with two LEIs on the same CUSIP (58 and 9 of
+  67 rows, 87 %), so VOO and VTI, which file it without an LEI, key it as `CUSIP6:05722G` while QQQ
+  uses the LEI. The two do not merge, which lowers QQQ-VOO and QQQ-VTI overlap by one shared company.
+
+## 9. Silver and gold models (2026-12-07, Phase 3)
+- **Models are SELECTs:** each model is one file `sql/<layer>/NN_<name>.sql` that becomes
+  `<layer>.<name>`. `transform.py` does the create/delete/insert, so the SQL holds no DDL. Every
+  model returns `dataset_quarter`; a rebuild replaces that quarter only. All models of a quarter
+  build in one transaction (all or none). If a model's columns change, its table is recreated.
+- **Applied from the data profile:** the placeholder series `S000000000` is treated like an empty
+  `SERIES_ID`; IDENTIFIERS is pivoted to one row per holding; `PAYOFF_PROFILE` `N/A` becomes NULL
+  and empty or short payoffs are not equity; derivatives are `DERIVATIVE_CAT` not null (this also
+  moves warrants filed as EC out of equity).
+- **Buckets:** derivative (`DERIVATIVE_CAT` set), equity (EC/EP Long), cash (STIV), other.
+- **Issuer display name:** the name the funds use most often for the key, ties alphabetical.
+- **Types:** percentages `decimal(18,12)`, amounts `decimal(28,12)`, so sums are exact. Casts are
+  strict: a malformed number in a later quarter stops the build instead of turning into NULL.
+- **Portable checks:** an LEI is valid when it has 20 characters and is not all zeros, a CUSIP when
+  it has 9 characters and is not a placeholder. The profile used regexes; the result is identical
+  for LEIs and adds 7 CUSIPs containing `*` or `@`, which are valid CUSIP characters.
+- **DuckDB-specific:** `strptime` for dates (Databricks: `to_date(x, 'dd-MMM-yyyy')`) and `$quarter`
+  parameters (Databricks: `:quarter`). Everything else is standard SQL.
+- **Result on 2026q3:** 7 models in about 3 minutes (most of it `silver.holding`, 5.6 M rows);
+  13,199 series chosen; all Phase 3 golden values in PLAN.md reproduce (series, accessions, holding
+  rows, percentage sums, NVIDIA weights, equity issuer counts), checked by `tests/test_golden.py`.
+
+## 10. Lineage page derived from code (2026-12-07)
+- **Decision:** `fundlens lineage` writes `reports/<quarter>/lineage.html`, a self-contained page
+  (inline CSS and JS, no network). The graph is derived: source files and bronze from ingest's
+  table list and its real load statements, model inputs from the `schema.table` names in each SQL
+  file, columns and row counts from the database. Clicking a table highlights everything up- and
+  downstream and shows its columns, rows and SQL.
+- **Why:** Martin asked to click through the whole line from bronze to gold; deriving it means it
+  cannot drift from the code, and it can feed the Phase 6 README lineage diagram.
+
+## 11. Engine (2026-12-07, Phase 4)
+- **Set-based in SQL:** the portfolio goes into temp tables (`portfolio_position`,
+  `portfolio_fund`) and the queries in `sql/engine/` do the joins and sums; `engine.py` turns the
+  rows into dataclasses. Overlap and exposure are per ticker, so two share classes of one series
+  each count as a fund.
+- **Exact money:** USD = amount x weight x 0.01 with the amount cast to `decimal(38, 2)`. DuckDB
+  turns `decimal / 100` into a float, and two `decimal(18)` operands overflow.
+- **Buckets add up to the portfolio:** besides equity, cash, derivative and other, two lines close
+  the total: "net other assets" (fund weights sum to about 100.1-100.5 %, the excess being cash
+  collateral offset by a liability, so this line is usually slightly negative) and "not looked
+  through" (tickers that are unknown or have no filing).
+- **Unknown tickers and funds without a filing** do not stop the run; they become findings (error)
+  and their amount sits in "not looked through".
+- **Staleness reference:** "as-of older than 120 days" is measured from the latest report date in
+  the quarter's data set (31 Jul 2026 for 2026q3), not from today, so a rerun months later gives
+  the same warnings. PLAN.md does not name a reference date; this is my choice.
+- **Golden values:** NVIDIA $1,637.25 (8.19 %) with the exact per-fund split, the top 5 to the cent,
+  and all six overlap percentages within 0.1 point reproduce. Shared-company counts match for four
+  pairs; QQQ-VOO is 86 (PLAN 87) and QQQ-VTI 90 (PLAN 92):
+  - Baker Hughes (-1 for both pairs) is the cost of Martin's 90 % crosswalk rule (entry 8).
+  - Rebuilding the prototype's rules (majority crosswalk, placeholder CUSIPs as real, regex-free
+    LEI check) gives 87 and 91, and percentages equal to ours. No variant tried (all asset
+    categories, any payoff, EC only, crosswalk on all rows) gives 92 together with the other five
+    counts, so the last difference is taken to be a prototype artifact. `tests/test_golden.py`
+    records both the PLAN values and ours.
+
+## 12. HTML reports (2026-12-07, Phase 5)
+- **`fundlens run`** prints the text summary and writes `reports/<quarter>/`: `index.html`,
+  `exposure.html`, `overlap.html`, `data_quality.html` and `lineage.html`. Jinja2 templates in
+  `src/fundlens/templates/` share `base.html.j2`; everything is inline (CSS, a few lines of
+  vanilla JS for the company filter), so the files open offline and can be emailed.
+- **Formatting only in `report.py`:** the engine's Decimals are formatted at the last step
+  ($1,637.25; 8.19%); negative zero is shown as 0.
+- **Autoescaping is on** for `.j2` templates (Jinja's default only covers `.html`), because issuer
+  names come from filings and can contain `&` or `<`. `StrictUndefined` makes a template typo fail.
+- **As-of dates on every page** (a strip under the header), plus EDGAR links per filing in the data
+  quality report.
+- **Data quality also lists "companies that may be split":** equity issuers keyed on CUSIP6 because
+  their prefix has several LEIs (new model `gold.cusip6_conflict`). For the demo that shows
+  TransDigm and Baker Hughes; the exposure filter shows Baker Hughes twice (QQQ under the LEI,
+  VOO/VTI under `CUSIP6:05722G`), which is the visible cost of the 90 % rule.
+
+## 13. README and lineage diagram (2026-12-07, Phase 6)
+- **README written for a CTO:** the problem first, then the reports (screenshots in
+  `docs/images/`, taken with headless Chromium from the real 2026q3 run), how it works, how to run
+  it, design decisions, golden-value testing, limitations and next steps.
+- **The Mermaid lineage diagram is generated** by `fundlens lineage --mermaid` from the same graph
+  as the lineage page, which now also includes the engine (its inputs come from `sql/engine/`).
+  `tests/test_lineage.py` fails if the README's diagram drifts from the code.
+- **Screenshots are committed** (about 2 MB): they show only public SEC data and the demo
+  portfolio.
+
+## 14. Column-level lineage page (2026-12-08)
+- **Martin asked to click a table, then a column, and see where it comes from.** `fundlens lineage
+  --columns` writes `reports/<quarter>/lineage_columns.html`, a new page next to `lineage.html`
+  (which is unchanged).
+- **Traced by sqlglot** (new dependency, pinned `>=30,<31` because its API moves between major
+  versions) from the same model SQL that builds the tables, so it cannot drift. The schema is
+  derived without the database (file headers, then each model's output), so the tracing is
+  tested on header-only files; a test against the built database checks the traced columns equal
+  the real ones.
+- **Tags:** passed through, renamed, cast, computed (formula and every CTE hop shown), constant,
+  loaded from file; plus "joined in" when the value comes from a table joined to the FROM table.
+  `count(*)` columns point at the rows of the table they count. Cast is its own tag because most
+  silver columns are only type conversions and "computed" would hide that.
+- **ref.fund_tickers is described by hand** (four lines in `column_lineage.py`): it is filled by
+  position from the JSON, so there is no SELECT to parse.
+- **Which gold columns the engine reads** is found by name in `sql/engine/` (the engine also reads
+  temp tables that have no schema to trace against), so it is a close guide, not a trace.
+- **Layout:** the source files are folded into their bronze tables and the engine left out (both
+  stay on the table page), the graph fits the window on load, scrolls to zoom and drags to pan,
+  and focus mode (on by default) hides everything off the selected path and re-packs the rest.
