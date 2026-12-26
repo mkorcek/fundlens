@@ -10,7 +10,12 @@ work now runs as numbered steps, each its own pull request:
 4. Databricks: catalog and volumes, the Databricks backend, 2026q3 loaded and the golden values
    matched. Done 2026-12-27 (DECISIONS.md #16).
 
-Then the job and bundle (phase 10), the app (phase 11) and the write-up (phase 12).
+5. The quarterly job (phase 10): a GitHub Action downloads the quarter from the SEC into the
+   landing volume (a GitHub runner may download, checked 2026-12-27), deploys the bundle and runs
+   the Databricks Job `fundlens-quarterly`, which builds bronze, silver and gold. GitHub signs in
+   as the service principal `fundlens-github`, which has rights on the `fundlens` catalog only.
+
+Then the app (phase 11) and the write-up (phase 12).
 
 ## Agreed (2026-12-26)
 - **One set of SQL files**, written for DuckDB and translated by sqlglot for Databricks
