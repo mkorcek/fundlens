@@ -1,0 +1,32 @@
+# Databricks Asset Bundle: the quarterly job that loads N-PORT into fundlens and builds the layers.
+# The workspace address is not here: it comes from the CLI profile or DATABRICKS_HOST.
+#   databricks bundle validate -t dev
+#   databricks bundle deploy -t dev        (as yourself, for trying it out)
+#   databricks bundle run fundlens_quarterly -t dev --params quarter=2026q3
+bundle:
+  name: fundlens
+
+include:
+  - resources/*.yml
+
+sync:
+  exclude:  # the deployed copy needs src/, sql/, jobs/ and fundlens.yaml only
+    - docs/**
+    - tests/**
+    - portfolios/**
+    - .github/**
+
+variables:
+  warehouse_id:
+    description: SQL warehouse the job sends its SQL to.
+    lookup:
+      warehouse: Serverless Starter Warehouse  # the one SQL warehouse of Free Edition
+
+targets:
+  dev:
+    mode: development  # prefixes the job name with [dev <you>] and pauses its schedule
+    default: true
+  prod:
+    mode: production
+    workspace:
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
