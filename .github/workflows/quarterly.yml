@@ -35,6 +35,8 @@ jobs:
       DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
       SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
       LANDING: /Volumes/fundlens/bronze/landing
+      # Outside the checkout: the bundle deploy uploads the checkout, and the files are > 500 MB.
+      WORK: ${{ github.workspace }}/../sec
     steps:
       - uses: actions/checkout@v4
 
@@ -56,7 +58,7 @@ jobs:
           Q: ${{ steps.q.outputs.quarter }}
         run: |
           [ -n "$SEC_USER_AGENT" ] || { echo "::error::set the SEC_USER_AGENT secret"; exit 1; }
-          mkdir -p download "landing/$Q"
+          mkdir -p "$WORK/download" "$WORK/landing/$Q" && cd "$WORK"
           url="https://www.sec.gov/files/dera/data/form-n-port-data-sets/${Q}_nport.zip"
           code=$(curl -sS -L -A "$SEC_USER_AGENT" -o download/nport.zip -w '%{http_code}' "$url")
           if [ "$code" = 404 ]; then echo "::error::$Q is not published yet ($url)"; exit 1; fi
@@ -75,6 +77,7 @@ jobs:
         env:
           Q: ${{ steps.q.outputs.quarter }}
         run: |
+          cd "$WORK"
           databricks fs mkdir "dbfs:$LANDING/$Q"
           for f in landing/"$Q"/*; do
             databricks fs cp --overwrite "$f" "dbfs:$LANDING/$Q/$(basename "$f")"
