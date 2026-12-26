@@ -1,0 +1,37 @@
+resources:
+  jobs:
+    fundlens_quarterly:
+      name: fundlens-quarterly
+      description: >-
+        Loads one SEC N-PORT quarter from /Volumes/fundlens/bronze/landing/<quarter>/ into
+        fundlens.bronze and fundlens.ref, then rebuilds silver and gold for that quarter.
+        Started by the GitHub Action after it uploads the files; safe to run again.
+      tags:
+        project: fundlens
+      performance_target: STANDARD  # quarterly batch, no deadline
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      parameters:
+        - name: quarter
+          default: ""  # empty: the last quarter that has ended
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - duckdb>=1.5,<2
+              - jinja2>=3.1
+              - pyyaml>=6
+              - sqlglot>=30,<31
+              - databricks-sql-connector>=4,<5
+              - databricks-sdk>=0.40
+      tasks:
+        - task_key: load_and_build
+          environment_key: default
+          spark_python_task:
+            python_file: ../jobs/quarterly.py
+            parameters:
+              - --quarter
+              - "{{job.parameters.quarter}}"
+              - --warehouse-id
+              - ${var.warehouse_id}

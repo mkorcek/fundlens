@@ -1,0 +1,88 @@
+# Quarterly load: download the SEC's N-PORT data set, put it in the Databricks landing volume,
+# deploy the bundle and start the fundlens-quarterly job, which builds bronze, silver and gold.
+# Secrets (repository settings > Secrets and variables > Actions):
+#   SEC_USER_AGENT            the SEC asks automated downloads to say who they are: "Name email"
+#   DATABRICKS_HOST           https://<workspace>.cloud.databricks.com
+#   DATABRICKS_CLIENT_ID      a service principal's OAuth client id ...
+#   DATABRICKS_CLIENT_SECRET  ... and secret (or DATABRICKS_TOKEN instead of the two)
+name: Quarterly load
+
+on:
+  schedule:
+    - cron: "0 6 15 1,4,7,10 *"  # 06:00 UTC on 15 Jan, Apr, Jul and Oct: the quarter just ended
+  workflow_dispatch:
+    inputs:
+      quarter:
+        description: "Quarter to load, e.g. 2026q3 (empty: the last quarter that has ended)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quarterly-load
+  cancel-in-progress: false
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+      SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+      LANDING: /Volumes/fundlens/bronze/landing
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Choose the quarter
+        id: q
+        env:
+          REQUESTED: ${{ inputs.quarter }}
+        run: |
+          if [ -n "$REQUESTED" ]; then q="$REQUESTED"; else
+            y=$(date -u +%Y); m=$(date -u +%-m); n=$(( (m - 1) / 3 ))
+            if [ "$n" -eq 0 ]; then q="$((y - 1))q4"; else q="${y}q${n}"; fi
+          fi
+          echo "$q" | grep -Eq '^[0-9]{4}q[1-4]$' || { echo "::error::bad quarter '$q'"; exit 1; }
+          echo "quarter=$q" >> "$GITHUB_OUTPUT"
+          echo "Loading $q"
+
+      - name: Download from the SEC
+        env:
+          Q: ${{ steps.q.outputs.quarter }}
+        run: |
+          [ -n "$SEC_USER_AGENT" ] || { echo "::error::set the SEC_USER_AGENT secret"; exit 1; }
+          mkdir -p download "landing/$Q"
+          url="https://www.sec.gov/files/dera/data/form-n-port-data-sets/${Q}_nport.zip"
+          code=$(curl -sS -L -A "$SEC_USER_AGENT" -o download/nport.zip -w '%{http_code}' "$url")
+          if [ "$code" = 404 ]; then echo "::error::$Q is not published yet ($url)"; exit 1; fi
+          if [ "$code" != 200 ]; then echo "::error::the SEC answered $code for $url"; exit 1; fi
+          for t in SUBMISSION REGISTRANT FUND_REPORTED_INFO FUND_REPORTED_HOLDING IDENTIFIERS; do
+            unzip -j -o download/nport.zip "*$t.tsv" -d "landing/$Q"
+          done
+          code=$(curl -sS -A "$SEC_USER_AGENT" -o "landing/$Q/company_tickers_mf.json" \
+            -w '%{http_code}' https://www.sec.gov/files/company_tickers_mf.json)
+          [ "$code" = 200 ] || { echo "::error::ticker map: the SEC answered $code"; exit 1; }
+          ls -l "landing/$Q"
+
+      - uses: databricks/setup-cli@main
+
+      - name: Upload to the landing volume
+        env:
+          Q: ${{ steps.q.outputs.quarter }}
+        run: |
+          databricks fs mkdir "dbfs:$LANDING/$Q"
+          for f in landing/"$Q"/*; do
+            databricks fs cp --overwrite "$f" "dbfs:$LANDING/$Q/$(basename "$f")"
+          done
+
+      - name: Deploy the bundle and run the job
+        env:
+          Q: ${{ steps.q.outputs.quarter }}
+        run: |
+          databricks bundle deploy -t prod
+          databricks bundle run fundlens_quarterly -t prod --params "quarter=$Q"
