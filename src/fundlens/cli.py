@@ -7,7 +7,10 @@ fundlens run --portfolio portfolios/demo.csv --quarter 2026q3
                                      look through a portfolio; write the HTML reports
 fundlens lineage --quarter 2026q3    write reports/<quarter>/lineage.html
 fundlens lineage --columns           write reports/<quarter>/lineage_columns.html (column level)
-fundlens info                        show the paths FundLens will use
+fundlens info                        show the environment and paths FundLens will use
+
+Every command takes --env dev (DuckDB on this machine, the default) or --env prod (Databricks);
+the environments are defined in fundlens.yaml.
 """
 
 from __future__ import annotations
@@ -20,10 +23,13 @@ from pathlib import Path
 from fundlens import __version__
 from fundlens.config import (
     DEFAULT_QUARTER,
-    LOCAL_CONFIG_PATH,
+    LOCAL_SETTINGS_PATH,
     PROJECT_ROOT,
+    SETTINGS_PATH,
     Config,
-    load_local_settings,
+    SettingsError,
+    config_from_settings,
+    load_environment,
     validate_quarter,
 )
 
@@ -34,6 +40,9 @@ def _common_options() -> argparse.ArgumentParser:
     # SUPPRESS leaves an option out of the result when not given, so the same options can sit on
     # the main parser and on every subcommand without one overwriting the other.
     common = argparse.ArgumentParser(add_help=False)
+    common.add_argument(
+        "--env", default=argparse.SUPPRESS, help="environment from fundlens.yaml (dev or prod)"
+    )
     common.add_argument("--data-dir", type=Path, default=argparse.SUPPRESS)
     common.add_argument(
         "--raw-dir", type=Path, default=argparse.SUPPRESS, help="folder with the N-PORT TSVs"
@@ -73,31 +82,45 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def config_from_args(
-    args: argparse.Namespace, local_config_path: Path = LOCAL_CONFIG_PATH
+    args: argparse.Namespace,
+    settings_path: Path = SETTINGS_PATH,
+    local_path: Path = LOCAL_SETTINGS_PATH,
 ) -> Config:
-    local = load_local_settings(local_config_path)
-    # dict-unpacking (**) passes only the keys present, so Config keeps its own defaults otherwise.
+    env, settings = load_environment(getattr(args, "env", None), settings_path, local_path)
+    # Only the options given on the command line override the settings files.
     overrides: dict[str, Path] = {}
-    if data_dir := getattr(args, "data_dir", None) or local.get("data_dir"):
+    if data_dir := getattr(args, "data_dir", None):
         overrides["data_dir"] = data_dir
-    if reports_dir := local.get("reports_dir"):
-        overrides["reports_dir"] = reports_dir
-    if raw_dir := getattr(args, "raw_dir", None) or local.get("raw_dir"):
+    if raw_dir := getattr(args, "raw_dir", None):
         overrides["raw_dir_override"] = raw_dir
-    return Config(quarter=getattr(args, "quarter", DEFAULT_QUARTER), **overrides)
+    return config_from_settings(
+        env, settings, quarter=getattr(args, "quarter", DEFAULT_QUARTER), **overrides
+    )
 
 
 def parse_config(
-    argv: Sequence[str] | None = None, local_config_path: Path = LOCAL_CONFIG_PATH
+    argv: Sequence[str] | None = None,
+    settings_path: Path = SETTINGS_PATH,
+    local_path: Path = LOCAL_SETTINGS_PATH,
 ) -> Config:
-    return config_from_args(build_parser().parse_args(argv), local_config_path)
+    return config_from_args(build_parser().parse_args(argv), settings_path, local_path)
 
 
 def _info(config: Config) -> int:
-    print(f"fundlens {__version__}: quarter {config.quarter}")
+    print(f"fundlens {__version__}: env {config.env} ({config.backend}), quarter {config.quarter}")
+    if config.databricks is not None:
+        d = config.databricks
+        print(f"  catalog:    {d.catalog}")
+        print(f"  host:       {d.host or '(not set: fundlens.local.yaml or DATABRICKS_HOST)'}")
+        print(f"  warehouse:  {d.warehouse_id or '(not set: FUNDLENS_WAREHOUSE_ID)'}")
+        print(f"  landing:    {d.landing_volume}")
+        print(f"  portfolios: {d.portfolios_volume}")
+        print(f"  reports:    {d.reports_volume}")
+        return 0
     print(f"  raw files:  {config.raw_dir}")
     print(f"  ticker map: {config.ticker_map_path}")
     print(f"  database:   {config.database_path}")
+    print(f"  reports:    {config.reports_dir}")
     return 0
 
 
@@ -190,7 +213,20 @@ def _profile(config: Config) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(message)s")
     args = build_parser().parse_args(argv)
-    config = config_from_args(args)
+    log = logging.getLogger("fundlens")
+    try:
+        config = config_from_args(args)
+    except SettingsError as error:
+        log.error("%s", error)
+        return 2
+    if config.backend != "duckdb" and args.command not in (None, "info"):
+        from fundlens.backend import BackendNotReady, backend_for
+
+        try:
+            backend_for(config).connect()
+        except BackendNotReady as error:
+            log.error("env %s: %s", config.env, error)
+            return 2
     if args.command == "ingest":
         return _ingest(config)
     if args.command == "model":

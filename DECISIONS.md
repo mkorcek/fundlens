@@ -43,6 +43,8 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
 - **Why:** no personal paths in committed code; a fresh clone falls back to `data/raw/<quarter>/`.
   Ingest copies the five needed tables into `data/nport.duckdb`, so the TSVs are only read at load time.
 - **Precedence:** CLI argument > `fundlens.local.toml` > defaults in `config.py`.
+- **Superseded 2026-12-26** by `fundlens.yaml` (dev and prod environments, committed) and the
+  git-ignored `fundlens.local.yaml`; see CLOUD_PLAN.md, "Agreed". The TOML file is no longer read.
 
 ## 5. Bronze layer and ingest (2026-12-07, Phase 1)
 - **Bronze = the TSV as delivered.** Every column VARCHAR, column list taken from the file's own header

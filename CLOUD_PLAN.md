@@ -1,8 +1,40 @@
 # Plan: FundLens in the cloud (GitHub + Databricks)
 
-Status: **draft for Martin's review, 2026-12-15.** Nothing here is built yet. PLAN.md (phases 0–6,
-local DuckDB) is done; this plan adds phases 7–12. Decisions to confirm are marked **[decide]** and
-collected at the end.
+Status: **agreed with Martin on 2026-12-26** (see "Agreed" below), first drafted 2026-12-15. PLAN.md
+(phases 0–6, local DuckDB) is done; this plan adds phases 7–12. Phase 7 (GitHub) is done, and the
+work now runs as numbered steps, each its own pull request:
+
+1. CI: ruff and pytest on every pull request.
+2. A "Your portfolio" table at the top of the exposure page.
+3. `fundlens.yaml` with `dev` and `prod`, and the backend switch (local results unchanged).
+4. Databricks: catalog and volumes, the Databricks backend, 2026q3 loaded and the golden values
+   matched (needs Martin's separate go-ahead, as it touches his workspace).
+
+Then the job and bundle (phase 10), the app (phase 11) and the write-up (phase 12).
+
+## Agreed (2026-12-26)
+- **One set of SQL files**, written for DuckDB and translated by sqlglot for Databricks
+  (`src/fundlens/backend.py`; a test translates every pipeline file).
+- **Settings:** `fundlens.yaml` (committed, no secrets, no workspace address) with `dev` and
+  `prod`; the git-ignored `fundlens.local.yaml` holds this machine's values, including the
+  Databricks host and SQL warehouse id. Sign-in comes from the Databricks CLI profile.
+- **Workspace:** Databricks Free Edition.
+- **Portfolio UI:** a Databricks App written in Streamlit (option A in section 4).
+- **Layout in Databricks:**
+  ```
+  fundlens                       catalog
+  ├── bronze     tables (the SEC files as delivered) + volume landing/<quarter>/ (the raw files)
+  ├── ref        fund_tickers
+  ├── silver     filing, holding, cusip6_crosswalk
+  └── gold       tables (latest_filing, fund_holding, issuer, fund_issuer_weight, ...)
+                 + volumes portfolios/ (from the app) and reports/ (one folder per run)
+  ```
+  The raw files do live in Databricks, in the landing volume, so bronze can be rebuilt without
+  downloading again. If Free Edition cannot create a catalog, the fallback is the workspace's own
+  catalog with schemas `fundlens_bronze`, `fundlens_ref`, `fundlens_silver`, `fundlens_gold`.
+- **Code** lives in GitHub; deployments copy it to the workspace, so it is never edited there.
+- **Still to confirm:** the data landing. Recommended: a GitHub Action downloads the quarter from
+  the SEC and uploads it to the landing volume, then starts the Databricks job.
 
 ## Goal
 FundLens runs without Martin's computer:
@@ -223,7 +255,7 @@ locally" and "input is a CSV").
 - **Who can see the app:** only users of the workspace. Sharing it with a CTO means adding them as
   a workspace user, or sending the downloaded HTML (which needs no server).
 
-## 10. Open decisions for Martin
+## 10. Decisions as first proposed (2026-12-15; outcomes in "Agreed" above)
 1. **Portfolio UI:** Databricks App with Streamlit (A, recommended), or volume + job only (B)?
 2. **Settings format:** move to `fundlens.yaml` + git-ignored `fundlens.local.yaml` (recommended,
    your point 1), or keep TOML?
