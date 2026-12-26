@@ -208,3 +208,8 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
 - **Layout:** the source files are folded into their bronze tables and the engine left out (both
   stay on the table page), the graph fits the window on load, scrolls to zoom and drags to pan,
   and focus mode (on by default) hides everything off the selected path and re-packs the rest.
+
+## 15. The portfolio is shown on the exposure page (2026-12-26)
+- **Martin asked to see the input portfolio in the report.** The exposure page now opens with a
+  "Your portfolio" table, in the CSV's order: ticker, fund name from the SEC filing, amount, share
+  of the portfolio, holdings as-of date, and whether the fund was looked through (or why not).

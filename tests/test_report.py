@@ -45,3 +45,14 @@ def test_reports_are_written_self_contained_and_escaped(
     assert "series S3 has no N-PORT filing" in quality
     assert "holdings sum to 97.00 %" in quality
     assert "https://www.sec.gov/Archives/edgar/data/1/acc1/" in quality
+
+
+def test_exposure_page_starts_with_the_portfolio(two_funds: LookThrough, tmp_path: Path) -> None:
+    exposure = write_reports(two_funds, tmp_path)[1].read_text()
+    table = exposure.split("Your portfolio", 1)[1].split("</table>", 1)[0]
+    rows = {r.split("<b>", 1)[1].split("</b>", 1)[0]: r for r in table.split("<tr>")[2:]}
+    assert list(rows) == ["AAA", "BBB", "UNK", "NOF", "Total"]  # in the CSV's order
+    assert "Fund A" in rows["AAA"] and "$1,000.00" in rows["AAA"] and "20.00%" in rows["AAA"]
+    assert "30 Jun 2026" in rows["AAA"] and "looked through" in rows["AAA"]
+    assert "ticker not found" in rows["UNK"] and "no filing this quarter" in rows["NOF"]
+    assert "$5,000.00" in rows["Total"] and "4 funds" in rows["Total"]
