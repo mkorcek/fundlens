@@ -204,16 +204,14 @@ def _run(config: Config, portfolio: Path) -> int:
     except (OSError, PortfolioError) as error:
         log.error("%s", error)
         return 1
-    from fundlens.lineage import write_lineage
     from fundlens.report import write_reports
 
     with backend_for(config).session(read_only=True) as session:
         result = look_through(session, positions, config.quarter)
     print(format_summary(result))
     out_dir = config.quarter_reports_dir
-    lineage = write_lineage(config, out_dir / "lineage.html")
-    written = write_reports(result, out_dir, lineage)
-    log.info("wrote %s (open index.html)", ", ".join(p.name for p in [*written, lineage]))
+    written = write_reports(result, out_dir)
+    log.info("wrote %s (open index.html)", ", ".join(p.name for p in written))
     log.info("reports in %s", out_dir)
     return 0
 

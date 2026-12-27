@@ -45,3 +45,21 @@ def test_portfolio_from_text_as_the_app_sends_it() -> None:
     assert positions == [Position("VOO", Decimal("10000.50")), Position("QQQ", Decimal("5000.00"))]
     with pytest.raises(PortfolioError, match="app line 2"):
         parse_portfolio("ticker,amount_usd\nVOO,-1\n", "app")
+
+
+def test_portfolio_typed_one_fund_per_line() -> None:
+    from fundlens.resolve import parse_typed_portfolio
+
+    typed = "ticker, amount_usd\nvoo 10000\n\nQQQ, $5,000.50\nVTI;2000\nVUG\t300\n"
+    assert parse_typed_portfolio(typed) == [
+        Position("VOO", Decimal("10000.00")),
+        Position("QQQ", Decimal("5000.50")),
+        Position("VTI", Decimal("2000.00")),
+        Position("VUG", Decimal("300.00")),
+    ]
+    with pytest.raises(PortfolioError, match="list line 2: expected a ticker and an amount"):
+        parse_typed_portfolio("VOO 1\nQQQ\n", "list")
+    with pytest.raises(PortfolioError, match="list line 1: amount must be positive"):
+        parse_typed_portfolio("VOO 0\n", "list")
+    with pytest.raises(PortfolioError, match="more than once"):
+        parse_typed_portfolio("VOO 1\nvoo 2\n", "list")

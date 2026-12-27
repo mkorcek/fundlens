@@ -82,7 +82,7 @@ def environment() -> Environment:
     return env
 
 
-def write_reports(result: LookThrough, out_dir: Path, lineage: Path | None = None) -> list[Path]:
+def write_reports(result: LookThrough, out_dir: Path) -> list[Path]:
     env = environment()
     context = {
         "r": result,
@@ -93,7 +93,6 @@ def write_reports(result: LookThrough, out_dir: Path, lineage: Path | None = Non
         "top": result.issuers[:TOP_ISSUERS],
         "top_max": max((x.usd for x in result.issuers[:TOP_ISSUERS]), default=Decimal(1)),
         "matrix": overlap_matrix(result),
-        "lineage": lineage.name if lineage else None,
         "errors": [f for f in result.findings if f.severity == "error"],
         "warnings": [f for f in result.findings if f.severity == "warning"],
     }

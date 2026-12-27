@@ -266,3 +266,12 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
   the `fundlens` catalog (no writes) and CAN_USE on the SQL warehouse.
 - **Portfolios are not stored** yet: the CSV and reports live in the browser session; saving runs
   to the portfolios and reports volumes is a later step.
+
+## 19. App tweaks after the first try (2026-12-27)
+- **A typed list** (`parse_typed_portfolio`): one fund per line, ticker then amount, split by a
+  comma, semicolon, tab or spaces; "$" and thousands commas allowed. It ends in the same checks
+  as a CSV file.
+- **"Your portfolio" moved to the top of the Overview page**, so the first page shows what went in.
+- **Reports no longer include the table lineage page** (Martin: the first lineage version did not
+  fit the screen). `fundlens run` and the app write the four report pages only; the lineage
+  pages stay available through `fundlens lineage`. Supersedes the lineage link in #12.

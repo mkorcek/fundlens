@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -100,6 +101,31 @@ def parse_portfolio(text: str, name: str = "portfolio") -> list[Position]:
     if duplicates := sorted({t for t in tickers if tickers.count(t) > 1}):
         raise PortfolioError(f"{path.name}: tickers listed more than once: {duplicates}")
     return positions
+
+
+# One fund per typed line: a ticker, then an amount, split by a comma, semicolon, tab or spaces.
+# The amount may carry a "$" and thousands commas: "VOO, $10,000.50".
+TYPED_LINE = re.compile(r"^([A-Za-z0-9.\-]+)\s*[,;\s]\s*\$?\s*([0-9][0-9,]*(?:\.[0-9]+)?)$")
+
+
+def parse_typed_portfolio(text: str, name: str = "the text") -> list[Position]:
+    """Positions typed or pasted one per line ("VOO 10000"); a ticker,amount_usd header may lead."""
+    csv_lines = [",".join(PORTFOLIO_COLUMNS)]  # rewritten as CSV for parse_portfolio
+    for number, line in enumerate(text.lstrip("\ufeff").splitlines(), start=1):
+        stripped = line.strip()
+        is_header = re.sub(r"\s", "", stripped.lower()) == ",".join(PORTFOLIO_COLUMNS)
+        if not stripped or (is_header and len(csv_lines) == 1):
+            continue
+        match = TYPED_LINE.match(stripped)
+        if not match:
+            raise PortfolioError(
+                f"{name} line {number}: expected a ticker and an amount, such as VOO 10000, "
+                f"got {stripped!r}"
+            )
+        if Decimal(match[2].replace(",", "")) <= 0:
+            raise PortfolioError(f"{name} line {number}: amount must be positive")
+        csv_lines.append(f'{match[1]},"{match[2]}"')
+    return parse_portfolio("\n".join(csv_lines), name)
 
 
 def resolve(session: Session, positions: list[Position], quarter: str) -> list[ResolvedPosition]:

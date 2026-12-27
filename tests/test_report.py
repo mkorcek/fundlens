@@ -25,7 +25,7 @@ def test_edgar_url() -> None:
 def test_reports_are_written_self_contained_and_escaped(
     two_funds: LookThrough, tmp_path: Path
 ) -> None:
-    written = write_reports(two_funds, tmp_path, lineage=tmp_path / "lineage.html")
+    written = write_reports(two_funds, tmp_path)
     assert [p.name for p in written] == [f"{name}.html" for name in REPORTS]
     pages = {p.stem: p.read_text() for p in written}
     for name, html in pages.items():
@@ -33,7 +33,8 @@ def test_reports_are_written_self_contained_and_escaped(
         assert not re.search(r"<(script|link|img)[^>]+(src|href)=", html), name
         assert "url(" not in html, name
         assert "30 Jun 2026" in html and "31 Jan 2026" in html, name  # as-of dates on every page
-        assert 'href="lineage.html"' in html, name
+        assert "lineage" not in html.lower(), name  # the lineage pages are not part of a run
+    assert "Your portfolio" in pages["index"] and "Your portfolio" not in pages["exposure"]
     exposure = pages["exposure"]
     assert "Y &amp; Sons &lt;Ltd&gt;" in exposure and "<Ltd>" not in exposure
     assert "$1,100.00" in exposure and "22.00%" in exposure  # X Corp
@@ -47,9 +48,9 @@ def test_reports_are_written_self_contained_and_escaped(
     assert "https://www.sec.gov/Archives/edgar/data/1/acc1/" in quality
 
 
-def test_exposure_page_starts_with_the_portfolio(two_funds: LookThrough, tmp_path: Path) -> None:
-    exposure = write_reports(two_funds, tmp_path)[1].read_text()
-    table = exposure.split("Your portfolio", 1)[1].split("</table>", 1)[0]
+def test_overview_page_starts_with_the_portfolio(two_funds: LookThrough, tmp_path: Path) -> None:
+    overview = write_reports(two_funds, tmp_path)[0].read_text()
+    table = overview.split("Your portfolio", 1)[1].split("</table>", 1)[0]
     rows = {r.split("<b>", 1)[1].split("</b>", 1)[0]: r for r in table.split("<tr>")[2:]}
     assert list(rows) == ["AAA", "BBB", "UNK", "NOF", "Total"]  # in the CSV's order
     assert "Fund A" in rows["AAA"] and "$1,000.00" in rows["AAA"] and "20.00%" in rows["AAA"]

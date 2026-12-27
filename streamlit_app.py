@@ -11,7 +11,6 @@ must survive a click live in st.session_state (a per-browser-tab dictionary).
 
 from __future__ import annotations
 
-import dataclasses
 import io
 import json
 import sys
@@ -32,9 +31,8 @@ st.set_page_config(page_title="FundLens", page_icon="🔍", layout="wide")
 from fundlens.backend import backend_for  # noqa: E402
 from fundlens.cli import parse_config  # noqa: E402
 from fundlens.engine import look_through  # noqa: E402
-from fundlens.lineage import write_lineage  # noqa: E402
 from fundlens.report import write_reports  # noqa: E402
-from fundlens.resolve import PortfolioError, parse_portfolio  # noqa: E402
+from fundlens.resolve import PortfolioError, parse_portfolio, parse_typed_portfolio  # noqa: E402
 
 DEMO = ROOT / "portfolios" / "demo.csv"
 TABS = [  # (tab title, report file)
@@ -42,7 +40,6 @@ TABS = [  # (tab title, report file)
     ("Exposure", "exposure.html"),
     ("Overlap", "overlap.html"),
     ("Data quality", "data_quality.html"),
-    ("Lineage", "lineage.html"),
 ]
 STATUS = {"ok": "looked through", "unknown_ticker": "ticker not found", "no_filing": "no filing"}
 
@@ -59,7 +56,10 @@ def built_quarters() -> list[str]:
 
 
 def frame(text: str, name: str) -> pd.DataFrame:
-    positions = parse_portfolio(text, name)
+    return frame_from(parse_portfolio(text, name))
+
+
+def frame_from(positions: list) -> pd.DataFrame:
     return pd.DataFrame(
         {
             "ticker": [p.ticker for p in positions],
@@ -89,9 +89,7 @@ def run(text: str, quarter: str) -> dict:
         result = look_through(session, positions, quarter)
     with tempfile.TemporaryDirectory() as folder:
         out = Path(folder)
-        run_config = dataclasses.replace(config, quarter=quarter)  # a copy with one field changed
-        lineage = write_lineage(run_config, out / "lineage.html")
-        write_reports(result, out, lineage)
+        write_reports(result, out)
         pages = {name: (out / name).read_text(encoding="utf-8") for _, name in TABS}
     return {"quarter": quarter, "result": result, "pages": pages, "csv": text}
 
@@ -113,14 +111,6 @@ window.__fundlensNav = window.__fundlensNav || function () {
   });
 };
 window.__fundlensNav();
-if (!document.querySelector("header.top")) {  // pages without the report menu get a way back
-  var back = document.createElement("a");
-  back.href = "index.html";
-  back.textContent = "\u2190 Back to the overview";
-  back.style.cssText = "position:fixed;top:10px;right:16px;z-index:9;padding:6px 12px;" +
-    "background:#14213d;color:#fff;border-radius:6px;font:13px sans-serif;text-decoration:none";
-  document.body.appendChild(back);
-}
 </script>"""
 
 
@@ -130,6 +120,17 @@ def viewer(pages: dict[str, str]) -> str:
     data = json.dumps(with_nav).replace("</", "<\\/")  # keep "</script>" inside the JSON harmless
     bootstrap = f"<script>window.__fundlensPages = {data};</script>"
     return with_nav["index.html"].replace("<head>", "<head>" + bootstrap, 1)
+
+
+def as_of_label(dates: list) -> str:
+    """One date, or a short range that fits the metric: "May - Jun 2026"."""
+    if not dates:
+        return "-"
+    first, last = dates[0], dates[-1]
+    if first == last:
+        return first.strftime("%d %b %Y")
+    start = first.strftime("%b") if first.year == last.year else first.strftime("%b %Y")
+    return f"{start} - {last.strftime('%b %Y')}"
 
 
 def zipped(pages: dict[str, str], csv_text: str) -> bytes:
@@ -154,7 +155,9 @@ if "portfolio" not in st.session_state:
 left, right = st.columns([3, 2], gap="large")
 with left:
     st.subheader("1. Your portfolio")
-    st.write("Type a ticker and an amount in USD per row, or start from a CSV or the demo.")
+    st.write(
+        "Type a ticker and an amount in USD per row, paste a list, or start from a CSV or the demo."
+    )
     edited = st.data_editor(
         st.session_state.portfolio,
         key=f"editor_{st.session_state.editor_version}",
@@ -177,6 +180,17 @@ with right:
             st.rerun()
         except (PortfolioError, UnicodeDecodeError) as error:
             st.error(f"Could not read {uploaded.name}: {error}")
+    typed = st.text_area(
+        "Or type a small portfolio, one fund per line",
+        placeholder="VOO 10000\nQQQ 5000\nVTI, $2,000",
+        height=120,
+    )
+    if st.button("Use this list", use_container_width=True, disabled=not typed.strip()):
+        try:
+            set_portfolio(frame_from(parse_typed_portfolio(typed, "The list")))
+            st.rerun()
+        except PortfolioError as error:
+            st.error(str(error))
     b1, b2 = st.columns(2)
     if b1.button("Demo portfolio", use_container_width=True):
         set_portfolio(frame(DEMO.read_text(encoding="utf-8"), DEMO.name))
@@ -219,8 +233,7 @@ if done := st.session_state.get("run"):
     m2.metric("Funds looked through", f"{len(looked)} of {len(result.positions)}")
     m3.metric("Companies", f"{len(result.issuers):,}")
     dates = sorted({p.filing.report_date for p in looked if p.filing})
-    as_of = " to ".join(d.strftime("%d %b %Y") for d in (dates[:1] + dates[1:][-1:])) or "-"
-    m4.metric("Holdings as of", as_of, help="The report dates of your funds' filings")
+    m4.metric("Holdings as of", as_of_label(dates), help="The report dates of your funds' filings")
     if problems := [p for p in result.positions if p.status != "ok"]:
         st.warning(
             "Left out: "
