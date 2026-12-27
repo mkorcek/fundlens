@@ -106,6 +106,20 @@ def test_ticker_map_loaded_and_normalised(workspace: tuple[Path, Path]) -> None:
     ]
 
 
+def test_ticker_map_keeps_one_snapshot_per_quarter(workspace: tuple[Path, Path]) -> None:
+    raw, data = workspace
+    ingest_quarter(_config(raw, data, "2026q2"))
+    ticker_map = data / "reference" / "company_tickers_mf.json"
+    ticker_map.write_text(ticker_map.read_text().replace("EXMX", "EXMY"))  # the SEC's list moves on
+    ingest_quarter(_config(raw, data, "2026q3"))
+    ingest_quarter(_config(raw, data, "2026q3"))  # a re-run replaces only its own snapshot
+    with duckdb.connect(str(data / "nport.duckdb"), read_only=True) as con:
+        rows = con.execute(
+            "select dataset_quarter, ticker from ref.fund_tickers order by 1, 2"
+        ).fetchall()
+    assert rows == [("2026q2", "EXMP"), ("2026q2", "EXMX"), ("2026q3", "EXMP"), ("2026q3", "EXMY")]
+
+
 def test_missing_ticker_map_is_reported_not_fatal(workspace: tuple[Path, Path]) -> None:
     raw, data = workspace
     (data / "reference" / "company_tickers_mf.json").unlink()

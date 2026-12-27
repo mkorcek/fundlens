@@ -35,12 +35,12 @@ from sqlglot.lineage import lineage
 from sqlglot.optimizer.qualify import qualify
 
 from fundlens.config import Config
-from fundlens.ingest import LINEAGE_COLUMNS, RAW_TABLES, read_header
+from fundlens.ingest import LINEAGE_COLUMNS, RAW_TABLES, TICKER_MAP_COLUMNS, read_header
 from fundlens.lineage import TEMPLATES_DIR, Node, attach_stats, build_graph
 from fundlens.transform import MODEL_SQL_DIR, load_models
 
 DIALECT = "duckdb"
-REF_TICKER_COLUMNS = ("ticker", "class_id", "series_id", "cik", "source_file", "loaded_at")
+REF_TICKER_COLUMNS = TICKER_MAP_COLUMNS
 # ref.fund_tickers is filled by position from the JSON rows [cik, seriesId, classId, symbol]
 # (ingest.ticker_map_insert_sql), so its column lineage is written out here instead of parsed.
 REF_TICKER_LINEAGE = {

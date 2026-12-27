@@ -25,6 +25,7 @@ from fundlens.config import Config
 from fundlens.ingest import (
     LINEAGE_COLUMNS,
     RAW_TABLES,
+    TICKER_MAP_COLUMNS,
     TICKER_MAP_FIELDS,
     IngestError,
     IngestResult,
@@ -139,8 +140,10 @@ def load_table(
     return TableLoad(table, rows_n, lines_n, seconds)
 
 
-def load_ticker_map(session: DatabricksSession, path: str, loaded_at: datetime) -> int:
-    """Replace ref.fund_tickers from company_tickers_mf.json in the landing volume."""
+def load_ticker_map(
+    session: DatabricksSession, path: str, quarter: str, loaded_at: datetime
+) -> int:
+    """Replace the quarter's snapshot in ref.fund_tickers from the landing volume's ticker map."""
     source = (
         f"read_files({_string(path)}, format => 'json', multiLine => true, "
         "schema => 'fields array<string>, data array<array<string>>')"
@@ -149,14 +152,37 @@ def load_ticker_map(session: DatabricksSession, path: str, loaded_at: datetime) 
     fields = json.loads(fields)  # arrays arrive as JSON text without pyarrow, so ask for JSON
     if list(fields)[: len(TICKER_MAP_FIELDS)] != list(TICKER_MAP_FIELDS):
         raise IngestError(f"{TICKER_FILE}: expected fields {list(TICKER_MAP_FIELDS)}, got {fields}")
+    target = f"{session.catalog}.ref.fund_tickers"
+    existing = [
+        r[0].lower()
+        for r in session.native(
+            f"select column_name from {session.catalog}.information_schema.columns "
+            "where table_catalog = :c and table_schema = 'ref' and table_name = 'fund_tickers' "
+            "order by ordinal_position",
+            {"c": session.catalog},
+        )
+    ]
+    if existing and existing != list(TICKER_MAP_COLUMNS):
+        log.warning("ref.fund_tickers: old layout without snapshots, table recreated")
+        session.native(f"drop table {target}")
+        existing = []
+    if not existing:
+        session.native(
+            f"create table {target} (ticker STRING, class_id STRING, series_id STRING, "
+            "cik STRING, dataset_quarter STRING NOT NULL, source_file STRING NOT NULL, "
+            "loaded_at TIMESTAMP NOT NULL)"
+        )
+    params = {"quarter": quarter, "file": TICKER_FILE, "loaded_at": loaded_at}
+    session.native(f"delete from {target} where dataset_quarter = :quarter", params)
     session.native(
-        f"create or replace table {session.catalog}.ref.fund_tickers as "
-        "select nullif(upper(trim(d[3])), '') as ticker, d[2] as class_id, d[1] as series_id, "
-        "lpad(d[0], 10, '0') as cik, :file as source_file, :loaded_at as loaded_at "
-        f"from (select explode(data) as d from {source})",
-        {"file": TICKER_FILE, "loaded_at": loaded_at},
+        f"insert into {target} "
+        "select nullif(upper(trim(d[3])), ''), d[2], d[1], lpad(d[0], 10, '0'), "
+        f":quarter, :file, :loaded_at from (select explode(data) as d from {source})",
+        params,
     )
-    rows = session.native(f"select count(*) from {session.catalog}.ref.fund_tickers")[0][0]
+    rows = session.native(
+        f"select count(*) from {target} where dataset_quarter = :quarter", params
+    )[0][0]
     log.info("ref.fund_tickers  %s rows", f"{rows:,}")
     return rows
 
@@ -175,7 +201,7 @@ def ingest_quarter(config: Config, backend: DatabricksBackend) -> IngestResult:
             load_table(session, folder, t, config.quarter, loaded_at, headers[t])
             for t in RAW_TABLES
         ]
-        ticker_rows = load_ticker_map(session, f"{folder}/{TICKER_FILE}", loaded_at)
+        ticker_rows = load_ticker_map(session, f"{folder}/{TICKER_FILE}", config.quarter, loaded_at)
     return IngestResult(loads, ticker_rows, time.perf_counter() - started)
 
 

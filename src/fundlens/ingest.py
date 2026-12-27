@@ -4,8 +4,10 @@ bronze.<TABLE> holds the TSV columns as VARCHAR exactly as delivered, plus three
 dataset_quarter, source_file and loaded_at. Loading a quarter first deletes that quarter's rows,
 so a re-run replaces it and leaves other quarters alone (idempotent).
 
-ref.fund_tickers holds the SEC ticker map (ticker -> class -> series -> CIK). It is not
-quarter-specific, so each load replaces the whole table.
+ref.fund_tickers holds the SEC ticker map (ticker -> class -> series -> CIK) as it was when each
+quarter was loaded: one snapshot per dataset_quarter, replaced only when that quarter is loaded
+again. The SEC publishes only its current list, so this keeps old quarters resolvable after a
+ticker moves or disappears.
 """
 
 from __future__ import annotations
@@ -32,6 +34,15 @@ RAW_TABLES: tuple[str, ...] = (
 )
 LINEAGE_COLUMNS: tuple[str, ...] = ("dataset_quarter", "source_file", "loaded_at")
 TICKER_MAP_FIELDS: tuple[str, ...] = ("cik", "seriesId", "classId", "symbol")
+TICKER_MAP_COLUMNS: tuple[str, ...] = (
+    "ticker",
+    "class_id",
+    "series_id",
+    "cik",
+    "dataset_quarter",
+    "source_file",
+    "loaded_at",
+)
 
 
 class IngestError(RuntimeError):
@@ -158,18 +169,23 @@ def load_table(
 
 
 def ticker_map_insert_sql(path: Path) -> str:
-    """The statement that fills ref.fund_tickers; parameters: file name, loaded_at."""
+    """The statement that fills ref.fund_tickers; parameters: quarter, file name, loaded_at."""
     return (
         "insert into ref.fund_tickers "
         "select nullif(upper(trim(d[4] ->> '$')), ''), d[3] ->> '$', d[2] ->> '$', "
-        "lpad(d[1] ->> '$', 10, '0'), ?, ? "
+        "lpad(d[1] ->> '$', 10, '0'), ?, ?, ? "
         f"from (select unnest(data) as d from read_json({_sql_string(str(path))}, "
         "columns={'fields': 'VARCHAR[]', 'data': 'JSON[][]'}))"
     )
 
 
-def load_ticker_map(con: duckdb.DuckDBPyConnection, path: Path, loaded_at: datetime) -> int:
-    """Replace ref.fund_tickers from the SEC's company_tickers_mf.json. Returns the row count.
+def load_ticker_map(
+    con: duckdb.DuckDBPyConnection, path: Path, quarter: str, loaded_at: datetime
+) -> int:
+    """Replace the quarter's snapshot in ref.fund_tickers from company_tickers_mf.json.
+
+    Returns the snapshot's row count. A table from before snapshots (no dataset_quarter) is
+    recreated; it held only one, undated, copy of the list.
 
     The file is {"fields": [...], "data": [[cik, seriesId, classId, symbol], ...]}. Parsing is
     set-based in DuckDB (row-by-row inserts took over a minute for 28k rows). read_json and the
@@ -180,13 +196,22 @@ def load_ticker_map(con: duckdb.DuckDBPyConnection, path: Path, loaded_at: datet
         raise IngestError(f"{path.name}: expected fields {list(TICKER_MAP_FIELDS)}, got {fields}")
     con.execute("begin transaction")
     try:
-        con.execute(
-            "create or replace table ref.fund_tickers (ticker VARCHAR, class_id VARCHAR, "
-            "series_id VARCHAR, cik VARCHAR, source_file VARCHAR NOT NULL, "
-            "loaded_at TIMESTAMP NOT NULL)"
-        )
-        con.execute(ticker_map_insert_sql(path), [path.name, loaded_at])
-        rows = con.execute("select count(*) from ref.fund_tickers").fetchone()[0]
+        existing = _existing_columns(con, "ref", "fund_tickers")
+        if existing is not None and existing != list(TICKER_MAP_COLUMNS):
+            log.warning("ref.fund_tickers: old layout without snapshots, table recreated")
+            con.execute("drop table ref.fund_tickers")
+            existing = None
+        if existing is None:
+            con.execute(
+                "create table ref.fund_tickers (ticker VARCHAR, class_id VARCHAR, "
+                "series_id VARCHAR, cik VARCHAR, dataset_quarter VARCHAR NOT NULL, "
+                "source_file VARCHAR NOT NULL, loaded_at TIMESTAMP NOT NULL)"
+            )
+        con.execute("delete from ref.fund_tickers where dataset_quarter = ?", [quarter])
+        con.execute(ticker_map_insert_sql(path), [quarter, path.name, loaded_at])
+        rows = con.execute(
+            "select count(*) from ref.fund_tickers where dataset_quarter = ?", [quarter]
+        ).fetchone()[0]
         con.execute("commit")
     except Exception:
         con.execute("rollback")
@@ -212,7 +237,7 @@ def ingest_quarter(config: Config) -> IngestResult:
         loads = [load_table(con, config.raw_dir, t, config.quarter, loaded_at) for t in RAW_TABLES]
         ticker_rows = None
         if config.ticker_map_path.exists():
-            ticker_rows = load_ticker_map(con, config.ticker_map_path, loaded_at)
+            ticker_rows = load_ticker_map(con, config.ticker_map_path, config.quarter, loaded_at)
         else:
             log.warning(
                 "ticker map not found: %s (ref.fund_tickers not loaded)", config.ticker_map_path

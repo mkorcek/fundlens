@@ -122,8 +122,8 @@ def build_graph(config: Config, sql_dir: Path = MODEL_SQL_DIR) -> list[Node]:
         Node(
             "ref.fund_tickers",
             "ref",
-            "Ticker to series map, replaced on every ingest (not quarter-specific).",
-            "-- fundlens ingest replaces the table, then runs:\n"
+            "Ticker to series map: one snapshot per quarter, taken when the quarter is loaded.",
+            "-- fundlens ingest deletes the quarter's snapshot, then runs:\n"
             + _readable(ticker_map_insert_sql(ticker_file)),
             [ticker_file.name],
         )

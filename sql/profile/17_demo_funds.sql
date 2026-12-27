@@ -6,6 +6,6 @@ from ref.fund_tickers t
 join bronze.FUND_REPORTED_INFO i on i.SERIES_ID = t.series_id and i.dataset_quarter = $quarter
 join bronze.SUBMISSION s on s.ACCESSION_NUMBER = i.ACCESSION_NUMBER and s.dataset_quarter = $quarter
 left join bronze.FUND_REPORTED_HOLDING h on h.ACCESSION_NUMBER = i.ACCESSION_NUMBER and h.dataset_quarter = $quarter
-where t.ticker in ('VOO', 'QQQ', 'VUG', 'VTI')
+where t.ticker in ('VOO', 'QQQ', 'VUG', 'VTI') and t.dataset_quarter = $quarter
 group by all
 order by t.ticker
