@@ -248,15 +248,24 @@ def reports_view(done: dict) -> None:
 
 VIEWS = {  # name in the switch -> what it shows
     "Reports": reports_view,
+    "Limits": lambda done: app_views.limits_view(done["result"]),
     "Falls or rises": lambda done: app_views.price_view(done["result"]),
 }
 
 
 @st.fragment  # a changed input re-runs only this function, not the whole page
 def results(done: dict) -> None:
-    view = st.segmented_control(
+    switch, limit = st.columns([3, 2], vertical_alignment="center")
+    view = switch.segmented_control(
         "View", list(VIEWS), default="Reports", required=True, label_visibility="collapsed"
     )
+    check = app_views.current_limit(done["result"])
+    if check and view != "Limits":  # the Limits view says it itself
+        limit.badge(
+            app_views.breach_text(check),
+            icon=":material/warning:" if check.breaches else ":material/check:",
+            color="orange" if check.breaches else "green",
+        )
     VIEWS[view](done)
 
 
