@@ -16,6 +16,7 @@ import io
 import json
 import sys
 import tempfile
+import uuid
 import zipfile
 from decimal import Decimal
 from pathlib import Path
@@ -33,7 +34,7 @@ from fundlens import app_views  # noqa: E402
 from fundlens.backend import backend_for  # noqa: E402
 from fundlens.cli import parse_config  # noqa: E402
 from fundlens.column_lineage import write_column_lineage  # noqa: E402
-from fundlens.engine import look_through  # noqa: E402
+from fundlens.engine import look_through, look_up_fund  # noqa: E402
 from fundlens.report import write_reports  # noqa: E402
 from fundlens.resolve import PortfolioError, parse_portfolio, parse_typed_portfolio  # noqa: E402
 
@@ -108,7 +109,8 @@ def run(text: str, quarter: str) -> dict:
         pages = {
             name: (out / name).read_text(encoding="utf-8") for name in [*REPORT_FILES, LINEAGE]
         }
-    return {"quarter": quarter, "result": result, "pages": pages, "csv": text}
+    run_id = uuid.uuid4().hex  # tells a new run from the last one, also with the same portfolio
+    return {"id": run_id, "quarter": quarter, "result": result, "pages": pages, "csv": text}
 
 
 # The reports link to each other by file name (exposure.html, ...). Inside the app they live in one
@@ -232,6 +234,13 @@ def zipped(pages: dict[str, str], csv_text: str) -> bytes:
     return buffer.getvalue()
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def fund(ticker: str, quarter: str) -> tuple:
+    """A fund outside the portfolio, for a scenario; cached, so trying other amounts is quick."""
+    with backend.session(read_only=True) as session:
+        return look_up_fund(session, ticker, quarter)
+
+
 def reports_view(done: dict) -> None:
     note, download = st.columns([3, 1], vertical_alignment="center")
     note.write("The report opens below; use its own menu to move between its pages.")
@@ -250,6 +259,9 @@ VIEWS = {  # name in the switch -> what it shows
     "Reports": reports_view,
     "Limits": lambda done: app_views.limits_view(done["result"]),
     "Falls or rises": lambda done: app_views.price_view(done["result"]),
+    "What-if scenario": lambda done: app_views.scenario_view(
+        done["result"], done["id"], lambda ticker: fund(ticker, done["quarter"])
+    ),
 }
 
 
@@ -260,12 +272,14 @@ def results(done: dict) -> None:
         "View", list(VIEWS), default="Reports", required=True, label_visibility="collapsed"
     )
     check = app_views.current_limit(done["result"])
-    if check and view != "Limits":  # the Limits view says it itself
+    if check and view in ("Reports", "Falls or rises"):  # the other two say it themselves
         limit.badge(
             app_views.breach_text(check),
             icon=":material/warning:" if check.breaches else ":material/check:",
             color="orange" if check.breaches else "green",
         )
+    if view != "What-if scenario":
+        st.session_state.scenario_open = False  # its table starts again from its last rows
     VIEWS[view](done)
 
 

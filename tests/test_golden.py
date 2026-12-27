@@ -16,9 +16,9 @@ import pytest
 from fundlens.backend import Session, backend_for
 from fundlens.cli import parse_config
 from fundlens.config import PROJECT_ROOT, Config
-from fundlens.engine import LookThrough, look_through
+from fundlens.engine import LookThrough, look_through, look_up_fund
 from fundlens.resolve import Position, read_portfolio
-from fundlens.whatif import rescale
+from fundlens.whatif import add_weights, overlap_pct, rescale
 
 QUARTER = "2026q3"
 NVDA = "549300S4KLFTLO7GSQ80"
@@ -146,3 +146,22 @@ def test_golden_scenario_equals_a_full_run(con: Session, demo: LookThrough) -> N
         assert got.issuer_key == want.issuer_key
         assert abs(got.usd - want.usd) < Decimal("0.0001"), got.issuer_name
         assert got.by_fund.keys() == want.by_fund.keys()
+
+
+def test_golden_overlap_recalculated(demo: LookThrough) -> None:
+    for o in demo.overlaps:
+        assert overlap_pct(demo.issuers, o.fund_a, o.fund_b) == o.overlap_pct
+
+
+def test_golden_new_fund_equals_a_full_run(con: Session, demo: LookThrough) -> None:
+    """VOO and QQQ from one run, VUG looked up on its own: the same as a run with all three."""
+    amounts = {"VOO": Decimal(10000), "QQQ": Decimal(5000), "VUG": Decimal(3000)}
+    first = look_through(con, [Position(t, amounts[t]) for t in ("VOO", "QQQ")], QUARTER)
+    position, held = look_up_fund(con, "VUG", QUARTER)
+    assert position.status == "ok"
+    scenario = rescale(add_weights(first.issuers, held), amounts)
+    run = look_through(con, [Position(t, a) for t, a in amounts.items()], QUARTER)
+    assert [x.issuer_key for x in scenario.issuers] == [x.issuer_key for x in run.issuers]
+    for got, want in zip(scenario.issuers, run.issuers, strict=True):
+        assert abs(got.usd - want.usd) < Decimal("0.0001"), got.issuer_name
+    assert look_up_fund(con, "NOSUCH", QUARTER)[0].status == "unknown_ticker"

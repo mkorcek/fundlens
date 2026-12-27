@@ -309,3 +309,11 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
   report stays a fixed record of one run.
 - **Limits start empty**: the user sets one, the app suggests none. Once set, the number of
   companies above it shows next to the switch in every view.
+- **A scenario starts from the run's portfolio** and starts over after a new run. A fund outside the
+  portfolio is looked up once, with two queries instead of a run (`look_up_fund`), and then kept
+  for an hour, so trying other amounts is quick.
+- **Overlap compares what two funds hold**, so other amounts never change it. The scenario says so,
+  and shows overlap only for a fund that was added.
+- **Streamlit stays at 1.69 for now.** It warns that `components.html`, which shows the reports, and
+  `use_container_width` will be removed. The app installs its packages at every deploy, so without
+  this limit a new Streamlit could break it. Moving to `st.iframe` is a follow-up.

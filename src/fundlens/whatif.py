@@ -134,6 +134,18 @@ def add_weights(
     return list(merged.values())
 
 
+def overlap_pct(issuers: Iterable[IssuerExposure], fund_a: str, fund_b: str) -> Decimal:
+    """How alike two funds are, as in sql/engine/05_overlap.sql: the smaller weight, added up."""
+    return sum(
+        (
+            min(x.weights[fund_a], x.weights[fund_b])
+            for x in issuers
+            if fund_a in x.weights and fund_b in x.weights
+        ),
+        ZERO,
+    )
+
+
 def compare(
     before: Iterable[IssuerExposure], after: Iterable[IssuerExposure]
 ) -> list[IssuerChange]:

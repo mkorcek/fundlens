@@ -29,7 +29,7 @@ databricks = [
 ]
 # The web app (streamlit_app.py). The Databricks App installs requirements.txt instead.
 app = [
-    "streamlit>=1.69,<2",
+    "streamlit>=1.69,<1.70",
 ]
 
 [project.scripts]
