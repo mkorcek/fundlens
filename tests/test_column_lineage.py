@@ -143,3 +143,28 @@ def test_page_is_new_file_and_self_contained(tmp_path: Path) -> None:
     by_id = {t["id"]: t for t in json.loads(payload)}
     assert by_id["bronze.SUBMISSION"]["rows"] == 0  # header-only files
     assert by_id["bronze.SUBMISSION"]["columns"][0]["type"] == "VARCHAR"
+
+
+def test_page_from_a_session_needs_no_raw_files(tmp_path: Path) -> None:
+    """As in a run and in the app: headers, types and rows all come from the database."""
+    from fundlens.backend import DuckDBBackend
+
+    config = _config(tmp_path)
+    ingest_quarter(config)
+    from_files = json.loads(
+        write_column_lineage(config)
+        .read_text()
+        .split('id="lineage-data">', 1)[1]
+        .split("</script>")[0]
+    )
+    for raw in config.raw_dir.glob("*.tsv"):
+        raw.unlink()  # the session path must not read them
+    with DuckDBBackend(config.database_path).session(read_only=True) as session:
+        page = write_column_lineage(config, tmp_path / "run" / "lineage_columns.html", session)
+    text = page.read_text()
+    assert 'href="lineage.html"' not in text  # no table page next to a run's reports
+    from_session = json.loads(text.split('id="lineage-data">', 1)[1].split("</script>", 1)[0])
+    for t in from_files + from_session:
+        if t["layer"] == "bronze":
+            t.pop("sql")  # the load statement needs the file; without it, a one-line note
+    assert from_session == from_files

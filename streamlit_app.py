@@ -31,10 +31,10 @@ st.set_page_config(page_title="FundLens", page_icon="🔍", layout="wide")
 
 from fundlens.backend import backend_for  # noqa: E402
 from fundlens.cli import parse_config  # noqa: E402
+from fundlens.column_lineage import write_column_lineage  # noqa: E402
 from fundlens.engine import look_through  # noqa: E402
-from fundlens.lineage import write_lineage  # noqa: E402
 from fundlens.report import write_reports  # noqa: E402
-from fundlens.resolve import PortfolioError, parse_portfolio  # noqa: E402
+from fundlens.resolve import PortfolioError, parse_portfolio, parse_typed_portfolio  # noqa: E402
 
 DEMO = ROOT / "portfolios" / "demo.csv"
 TABS = [  # (tab title, report file)
@@ -42,8 +42,9 @@ TABS = [  # (tab title, report file)
     ("Exposure", "exposure.html"),
     ("Overlap", "overlap.html"),
     ("Data quality", "data_quality.html"),
-    ("Lineage", "lineage.html"),
 ]
+REPORT_FILES = [name for _, name in TABS]
+LINEAGE = "lineage_columns.html"  # linked from the reports' footer, not a tab
 STATUS = {"ok": "looked through", "unknown_ticker": "ticker not found", "no_filing": "no filing"}
 
 config = parse_config([])  # environment from FUNDLENS_ENV, as for the command line
@@ -59,7 +60,10 @@ def built_quarters() -> list[str]:
 
 
 def frame(text: str, name: str) -> pd.DataFrame:
-    positions = parse_portfolio(text, name)
+    return frame_from(parse_portfolio(text, name))
+
+
+def frame_from(positions: list) -> pd.DataFrame:
     return pd.DataFrame(
         {
             "ticker": [p.ticker for p in positions],
@@ -83,53 +87,110 @@ def as_csv(df: pd.DataFrame) -> str:
     return "\n".join(lines) + "\n"
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def lineage_page(quarter: str) -> str:
+    """The column lineage page for a quarter; the same for every portfolio, so built once."""
+    with tempfile.TemporaryDirectory() as folder, backend.session(read_only=True) as session:
+        run_config = dataclasses.replace(config, quarter=quarter)  # a copy with one field changed
+        path = write_column_lineage(run_config, Path(folder) / LINEAGE, session)
+        return path.read_text(encoding="utf-8")
+
+
 def run(text: str, quarter: str) -> dict:
     positions = parse_portfolio(text, "your portfolio")
     with backend.session(read_only=True) as session:
         result = look_through(session, positions, quarter)
     with tempfile.TemporaryDirectory() as folder:
         out = Path(folder)
-        run_config = dataclasses.replace(config, quarter=quarter)  # a copy with one field changed
-        lineage = write_lineage(run_config, out / "lineage.html")
-        write_reports(result, out, lineage)
-        pages = {name: (out / name).read_text(encoding="utf-8") for _, name in TABS}
+        (out / LINEAGE).write_text(lineage_page(quarter), encoding="utf-8")
+        write_reports(result, out, out / LINEAGE)
+        pages = {
+            name: (out / name).read_text(encoding="utf-8") for name in [*REPORT_FILES, LINEAGE]
+        }
     return {"quarter": quarter, "result": result, "pages": pages, "csv": text}
 
 
 # The reports link to each other by file name (exposure.html, ...). Inside the app they live in one
 # frame with no files behind it, so a small script swaps in the linked page instead.
-NAVIGATE = """<script>
-window.__fundlensNav = window.__fundlensNav || function () {
-  document.addEventListener("click", function (event) {
-    var link = event.target.closest("a");
-    var target = link && (link.getAttribute("href") || "").split("#");
-    if (!target || !window.__fundlensPages[target[0]]) return;
-    event.preventDefault();
-    document.open();
-    document.write(window.__fundlensPages[target[0]]);
-    document.close();
-    if (target[1]) setTimeout(function () { location.hash = target[1]; }, 0);
-    else window.scrollTo(0, 0);
+NAVIGATE = r"""<script>
+(function () {
+  var pages = window.__fundlensPages;
+  if (!window.__fundlensBlobs) {  // once per window: the click handler, and page addresses
+    window.__fundlensBlobs = {};
+    document.addEventListener("click", function (event) {
+      var link = event.target.closest("a[data-page]");
+      if (!link || link.target === "_blank" || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;  // new tabs open the link's own address (below)
+      }
+      event.preventDefault();
+      var target = link.dataset.page.split("#");
+      document.open();
+      document.write(pages[target[0]]);
+      document.close();
+      if (target[1]) setTimeout(function () { location.hash = target[1]; }, 0);
+      else window.scrollTo(0, 0);
+    });
+  }
+  // Inside the app the pages have no address of their own, so "Open in new tab" would find
+  // nothing. Each link gets one: its page as a blob, carrying the other pages along (the lineage
+  // page needs none). Made when the pointer or keyboard first reaches the link.
+  function address(name) {
+    if (!window.__fundlensBlobs[name]) {
+      var html = pages[name];
+      if (name !== "lineage_columns.html") {
+        var data = JSON.stringify(pages).replace(/</g, "\\u003c");  // no tag can end the script
+        var bootstrap = "<script>window.__fundlensPages = " + data + ";<\/script>";
+        // a function, as a replacement string would read "$&" and the like in the data
+        html = html.replace("<head>", function () { return "<head>" + bootstrap; });
+      }
+      var blob = new Blob([html], { type: "text/html;charset=utf-8" });
+      window.__fundlensBlobs[name] = URL.createObjectURL(blob);
+    }
+    return window.__fundlensBlobs[name];
+  }
+  document.querySelectorAll("a[href]").forEach(function (link) {
+    var href = link.getAttribute("href").split("#");
+    if (!pages[href[0]]) return;
+    link.dataset.page = link.getAttribute("href");
+    var give = function () { link.href = address(href[0]) + (href[1] ? "#" + href[1] : ""); };
+    if (link.target === "_blank") give();
+    else ["mousedown", "focus", "touchstart"].forEach(function (e) {
+      link.addEventListener(e, give);
+    });
   });
-};
-window.__fundlensNav();
-if (!document.querySelector("header.top")) {  // pages without the report menu get a way back
-  var back = document.createElement("a");
-  back.href = "index.html";
-  back.textContent = "\u2190 Back to the overview";
-  back.style.cssText = "position:fixed;top:10px;right:16px;z-index:9;padding:6px 12px;" +
-    "background:#14213d;color:#fff;border-radius:6px;font:13px sans-serif;text-decoration:none";
-  document.body.appendChild(back);
-}
+  // Grow the app's frame to the page, so there is one scrollbar and no blank space.
+  var frame = window.frameElement;
+  if (frame) {
+    var fit = function () {
+      frame.style.height = Math.ceil(document.body.scrollHeight + 40) + "px";
+    };
+    fit();
+    new ResizeObserver(fit).observe(document.body);
+  }
+})();
 </script>"""
 
 
 def viewer(pages: dict[str, str]) -> str:
     """The overview page, with every report page carried along for in-frame navigation."""
-    with_nav = {name: html.replace("</body>", NAVIGATE + "</body>") for name, html in pages.items()}
-    data = json.dumps(with_nav).replace("</", "<\\/")  # keep "</script>" inside the JSON harmless
+    with_nav = {  # the lineage page opens in a tab of its own, so it does without the script
+        name: html if name == LINEAGE else html.replace("</body>", NAVIGATE + "</body>")
+        for name, html in pages.items()
+    }
+    data = json.dumps(with_nav).replace("<", "\\u003c")  # no "<" at all: nothing ends the script
     bootstrap = f"<script>window.__fundlensPages = {data};</script>"
     return with_nav["index.html"].replace("<head>", "<head>" + bootstrap, 1)
+
+
+def as_of_label(dates: list) -> str:
+    """One date, or a short range that fits the metric: "May - Jun 2026"."""
+    if not dates:
+        return "-"
+    first, last = dates[0], dates[-1]
+    if first == last:
+        return first.strftime("%d %b %Y")
+    start = first.strftime("%b") if first.year == last.year else first.strftime("%b %Y")
+    return f"{start} - {last.strftime('%b %Y')}"
 
 
 def zipped(pages: dict[str, str], csv_text: str) -> bytes:
@@ -154,7 +215,9 @@ if "portfolio" not in st.session_state:
 left, right = st.columns([3, 2], gap="large")
 with left:
     st.subheader("1. Your portfolio")
-    st.write("Type a ticker and an amount in USD per row, or start from a CSV or the demo.")
+    st.write(
+        "Type a ticker and an amount in USD per row, paste a list, or start from a CSV or the demo."
+    )
     edited = st.data_editor(
         st.session_state.portfolio,
         key=f"editor_{st.session_state.editor_version}",
@@ -177,6 +240,23 @@ with right:
             st.rerun()
         except (PortfolioError, UnicodeDecodeError) as error:
             st.error(f"Could not read {uploaded.name}: {error}")
+    # A form sends the text box's current value with the button, so one click is enough
+    # (outside a form the value only arrives when the box loses focus).
+    with st.form("typed", border=False):
+        typed = st.text_area(
+            "Or type a small portfolio, one fund per line: ticker,amount in USD",
+            placeholder="VOO,10000\nQQQ,5000\nVTI,2000",
+            height=120,
+            help="A space or tab instead of the comma works too, and so do $ and thousands "
+            "separators: VOO 10,000 or VOO,$10000.",
+        )
+        use_list = st.form_submit_button("Use this list", use_container_width=True)
+    if use_list and typed.strip():
+        try:
+            set_portfolio(frame_from(parse_typed_portfolio(typed, "The list")))
+            st.rerun()
+        except PortfolioError as error:
+            st.error(str(error))
     b1, b2 = st.columns(2)
     if b1.button("Demo portfolio", use_container_width=True):
         set_portfolio(frame(DEMO.read_text(encoding="utf-8"), DEMO.name))
@@ -219,36 +299,24 @@ if done := st.session_state.get("run"):
     m2.metric("Funds looked through", f"{len(looked)} of {len(result.positions)}")
     m3.metric("Companies", f"{len(result.issuers):,}")
     dates = sorted({p.filing.report_date for p in looked if p.filing})
-    as_of = " to ".join(d.strftime("%d %b %Y") for d in (dates[:1] + dates[1:][-1:])) or "-"
-    m4.metric("Holdings as of", as_of, help="The report dates of your funds' filings")
+    m4.metric("Holdings as of", as_of_label(dates), help="The report dates of your funds' filings")
     if problems := [p for p in result.positions if p.status != "ok"]:
         st.warning(
             "Left out: "
             + ", ".join(f"{p.ticker} ({STATUS[p.status]})" for p in problems)
             + ". The Data quality page has the details."
         )
-    st.write(
-        "The report opens below; use its own menu (Overview, Exposure, ...) to move between "
-        "its pages. Download:"
-    )
-    downloads = st.columns(len(TABS) + 1)
-    downloads[0].download_button(
-        "All (.zip)",
+    note, download = st.columns([3, 1], vertical_alignment="center")
+    note.write("The report opens below; use its own menu to move between its pages.")
+    download.download_button(  # one zip: the pages link to each other, so they travel together
+        "Download report (.zip)",
         zipped(done["pages"], done["csv"]),
         file_name=f"fundlens_{done['quarter']}.zip",
         mime="application/zip",
+        help="All report pages, the lineage page and your portfolio as CSV. Open index.html.",
         use_container_width=True,
     )
-    for column, (title, name) in zip(downloads[1:], TABS, strict=True):
-        column.download_button(
-            title,
-            done["pages"][name],
-            file_name=name,
-            mime="text/html",
-            key=name,
-            use_container_width=True,
-        )
-    components.html(viewer(done["pages"]), height=1200, scrolling=True)
+    components.html(viewer(done["pages"]), height=900)  # the frame then grows to fit its page
 
 st.divider()
 st.caption(

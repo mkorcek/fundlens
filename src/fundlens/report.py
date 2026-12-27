@@ -83,6 +83,7 @@ def environment() -> Environment:
 
 
 def write_reports(result: LookThrough, out_dir: Path, lineage: Path | None = None) -> list[Path]:
+    """The report pages; lineage, if given, is the column lineage page that the footer links."""
     env = environment()
     context = {
         "r": result,

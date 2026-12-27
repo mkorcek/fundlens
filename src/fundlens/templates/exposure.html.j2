@@ -8,26 +8,7 @@
 {% endblock %}
 {% block content %}
 {% set equity = r.buckets | selectattr('bucket', 'equalto', 'equity') | first %}
-<h2 style="margin-top: 0">Your portfolio</h2>
-<div class="table-wrap"><table class="compact">
-  <tr><th>Ticker</th><th>Fund (name in the SEC filing)</th><th class="n">Amount</th><th class="n">% of portfolio</th>
-    <th>Holdings as of</th><th>Status</th></tr>
-  {% set status_label = {'ok': 'looked through', 'unknown_ticker': 'ticker not found', 'no_filing': 'no filing this quarter'} %}
-  {% for p in r.positions %}
-  <tr>
-    <td>{% if p.ticker in fund_colour %}<span class="dot" style="background: {{ fund_colour[p.ticker] }}"></span>{% endif %}<b>{{ p.ticker }}</b></td>
-    <td>{{ p.filing.series_name if p.filing else '' }}</td>
-    <td class="n">{{ p.amount_usd | usd }}</td>
-    <td class="n">{{ (p.amount_usd / r.total_usd * 100) | pct }}</td>
-    <td>{{ p.filing.report_date.strftime('%d %b %Y') if p.filing else '' }}</td>
-    <td><span class="pill {{ 'ok' if p.status == 'ok' else 'error' }}">{{ status_label[p.status] }}</span></td>
-  </tr>
-  {% endfor %}
-  <tr><td><b>Total</b></td><td class="muted">{{ r.positions | length }} funds</td><td class="n"><b>{{ r.total_usd | usd }}</b></td>
-    <td class="n"><b>100.00%</b></td><td></td><td></td></tr>
-</table></div>
-
-<div class="kpis" style="margin-top: 18px">
+<div class="kpis">
   <div class="card kpi"><div class="label">Portfolio</div><div class="value">{{ r.total_usd | usd(false) }}</div>
     <div class="note">{{ r.funds | length }} of {{ r.positions | length }} funds looked through</div></div>
   <div class="card kpi"><div class="label">Companies</div><div class="value">{{ '{:,}'.format(r.issuers | length) }}</div>

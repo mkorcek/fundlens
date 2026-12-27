@@ -69,7 +69,6 @@
     <a href="exposure.html" class="{{ 'on' if page == 'exposure' else '' }}">Exposure</a>
     <a href="overlap.html" class="{{ 'on' if page == 'overlap' else '' }}">Overlap</a>
     <a href="data_quality.html" class="{{ 'on' if page == 'data_quality' else '' }}">Data quality</a>
-    {% if lineage %}<a href="{{ lineage }}">Lineage</a>{% endif %}
   </nav>
 </header>
 <main>
@@ -89,6 +88,8 @@
     Source: SEC Form N-PORT quarterly data sets (public domain), {{ r.quarter }}. Funds report their
     holdings as of different dates, shown above. Generated {{ generated.isoformat() }} by
     <code>fundlens run</code>. Information only, not investment advice.
+    {% if lineage %}<br><a href="{{ lineage }}" target="_blank">How these numbers are calculated</a>: every table and
+      column, from the SEC files to this report.{% endif %}
   </footer>
 </main>
 {% block script %}{% endblock %}

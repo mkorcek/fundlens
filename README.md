@@ -31,8 +31,7 @@ they can trust them.
 | **Exposure** (above) | Which companies do I own, in USD and % of my portfolio, and through which fund? Where does the rest sit (cash vehicles, derivatives)? A searchable list of every company. |
 | **Overlap** | How alike are my funds? Fund-by-fund matrix and the companies behind each overlap. |
 | **Data quality** | As-of date, filing (linked to SEC EDGAR), coverage and warnings per fund; companies that may appear twice. |
-| **Lineage** | Every table from the SEC files to the reports, with columns, row counts and the SQL. |
-| **Column lineage** | Click a table, then a column, to trace it back to the SEC file field: passed through, renamed, cast or computed (with the formula), and whether it is joined in. `fundlens lineage --columns`. |
+| **Column lineage** | Not part of a run, for people who build on the data: click a table, then a column, to trace it back to the SEC file field: passed through, renamed, cast or computed (with the formula), and whether it is joined in. `fundlens lineage --columns`. |
 
 All files are self-contained (inline CSS and JS, nothing loaded from the network) and open
 offline in a browser.

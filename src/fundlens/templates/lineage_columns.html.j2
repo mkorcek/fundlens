@@ -80,8 +80,8 @@
     <h1>FundLens column lineage</h1>
     <p class="sub">N-PORT {{ quarter }} &middot; generated {{ generated }} by <code>fundlens lineage --columns</code>,
       traced from the SQL in <code>sql/</code> with sqlglot. Click a table, then one of its columns.
-      Scroll to zoom, drag to move. The <a href="{{ table_page }}">table lineage</a> page also shows the
-      source files and the engine.</p>
+      Scroll to zoom, drag to move.{% if table_page %} The <a href="{{ table_page }}">table lineage</a> page also shows the
+      source files and the engine.{% endif %}</p>
     <div class="bar">
       <button id="fit" title="Fit the graph to the window">Fit</button>
       <button id="zin" title="Zoom in">+</button>
