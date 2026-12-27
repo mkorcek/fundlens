@@ -8,6 +8,7 @@ and the rest of the portfolio is still looked through.
 from __future__ import annotations
 
 import csv
+import io
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -60,7 +61,18 @@ class ResolvedPosition:
 
 def read_portfolio(path: Path) -> list[Position]:
     with path.open(newline="", encoding="utf-8-sig") as handle:  # -sig drops an Excel BOM
-        rows = list(csv.reader(handle))
+        return parse_portfolio(handle.read(), path.name)
+
+
+def parse_portfolio(text: str, name: str = "portfolio") -> list[Position]:
+    """Positions from ticker,amount_usd CSV text; name is used in error messages."""
+
+    class _Named:  # error messages below say "{path.name}", as they did for files
+        def __init__(self, n: str) -> None:
+            self.name = n
+
+    path = _Named(name)
+    rows = list(csv.reader(io.StringIO(text.lstrip("\ufeff"))))
     header = [c.strip().lower() for c in rows[0]] if rows else []
     if header != PORTFOLIO_COLUMNS:
         raise PortfolioError(f"{path.name}: header must be ticker,amount_usd, got {header}")
