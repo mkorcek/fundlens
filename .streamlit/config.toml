@@ -1,0 +1,13 @@
+# Light theme in the colours of the HTML reports, so the app and the reports look like one page.
+[theme]
+base = "light"
+primaryColor = "#1f5fbf"
+backgroundColor = "#f6f7f9"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#1b2430"
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"  # no "Deploy" button from the local Streamlit server

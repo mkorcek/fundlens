@@ -252,3 +252,17 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
 - **Delta time travel** is not the history: it keeps old table versions only for days (VACUUM
   retention), so history lives in the data, by quarter, on both engines.
 - An old table without the column is recreated on the next ingest (it held one undated copy).
+
+## 18. The web app (2026-12-27, step 6)
+- **Streamlit, as agreed** (CLOUD_PLAN.md section 4, option A): one file, `streamlit_app.py`,
+  calling the same `look_through()` and report templates as the command line.
+- **The reports open in one frame with their own menu.** They link to each other by file name,
+  and inside the app there are no files, so a small script carries all pages and swaps in the
+  linked one. The same HTML files are offered for download, alone or as a zip.
+- **Runs in the bundle's dev target only for now:** the prod target is deployed by every quarterly
+  run, which should not create or restart an app (Free Edition allows three, each stops after 24
+  hours). Moving it to prod comes with a deploy-on-merge workflow.
+- **Access:** only workspace users can open it. Its own service principal has USE and SELECT on
+  the `fundlens` catalog (no writes) and CAN_USE on the SQL warehouse.
+- **Portfolios are not stored** yet: the CSV and reports live in the browser session; saving runs
+  to the portfolios and reports volumes is a later step.
