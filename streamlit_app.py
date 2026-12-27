@@ -244,9 +244,11 @@ with right:
     # (outside a form the value only arrives when the box loses focus).
     with st.form("typed", border=False):
         typed = st.text_area(
-            "Or type a small portfolio, one fund per line",
-            placeholder="VOO 10000\nQQQ 5000\nVTI, $2,000",
+            "Or type a small portfolio, one fund per line: ticker,amount in USD",
+            placeholder="VOO,10000\nQQQ,5000\nVTI,2000",
             height=120,
+            help="A space or tab instead of the comma works too, and so do $ and thousands "
+            "separators: VOO 10,000 or VOO,$10000.",
         )
         use_list = st.form_submit_button("Use this list", use_container_width=True)
     if use_list and typed.strip():
