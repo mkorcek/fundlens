@@ -19,7 +19,8 @@ work now runs as numbered steps, each its own pull request:
    (portfolio editor, CSV upload, quarter, Run, the reports with their own menu, downloads). Its
    own service principal may read the `fundlens` catalog and use the SQL warehouse.
 
-Then the write-up (phase 12).
+7. The write-up (phase 12): README section "In the cloud" with a diagram, cost and Free
+   Edition limits.
 
 ## Agreed (2026-12-26)
 - **One set of SQL files**, written for DuckDB and translated by sqlglot for Databricks
