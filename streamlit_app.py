@@ -112,29 +112,62 @@ def run(text: str, quarter: str) -> dict:
 
 # The reports link to each other by file name (exposure.html, ...). Inside the app they live in one
 # frame with no files behind it, so a small script swaps in the linked page instead.
-NAVIGATE = """<script>
-window.__fundlensNav = window.__fundlensNav || function () {
-  document.addEventListener("click", function (event) {
-    var link = event.target.closest("a");
-    var target = link && (link.getAttribute("href") || "").split("#");
-    if (!target || !window.__fundlensPages[target[0]] || link.target === "_blank") return;
-    event.preventDefault();
-    document.open();
-    document.write(window.__fundlensPages[target[0]]);
-    document.close();
-    if (target[1]) setTimeout(function () { location.hash = target[1]; }, 0);
-    else window.scrollTo(0, 0);
-  });
-};
-window.__fundlensNav();
-// Links that open a new tab (the lineage page) get a real address: the page itself as a blob,
-// so a click, a middle click and "Open in new tab" all work. It needs no other page.
-document.querySelectorAll('a[target="_blank"]').forEach(function (link) {
-  var page = window.__fundlensPages[link.getAttribute("href")];
-  if (page) {
-    link.href = URL.createObjectURL(new Blob([page], { type: "text/html" }));
+NAVIGATE = r"""<script>
+(function () {
+  var pages = window.__fundlensPages;
+  if (!window.__fundlensBlobs) {  // once per window: the click handler, and page addresses
+    window.__fundlensBlobs = {};
+    document.addEventListener("click", function (event) {
+      var link = event.target.closest("a[data-page]");
+      if (!link || link.target === "_blank" || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;  // new tabs open the link's own address (below)
+      }
+      event.preventDefault();
+      var target = link.dataset.page.split("#");
+      document.open();
+      document.write(pages[target[0]]);
+      document.close();
+      if (target[1]) setTimeout(function () { location.hash = target[1]; }, 0);
+      else window.scrollTo(0, 0);
+    });
   }
-});
+  // Inside the app the pages have no address of their own, so "Open in new tab" would find
+  // nothing. Each link gets one: its page as a blob, carrying the other pages along (the lineage
+  // page needs none). Made when the pointer or keyboard first reaches the link.
+  function address(name) {
+    if (!window.__fundlensBlobs[name]) {
+      var html = pages[name];
+      if (name !== "lineage_columns.html") {
+        var data = JSON.stringify(pages).replace(/</g, "\\u003c");  // no tag can end the script
+        var bootstrap = "<script>window.__fundlensPages = " + data + ";<\/script>";
+        // a function, as a replacement string would read "$&" and the like in the data
+        html = html.replace("<head>", function () { return "<head>" + bootstrap; });
+      }
+      var blob = new Blob([html], { type: "text/html;charset=utf-8" });
+      window.__fundlensBlobs[name] = URL.createObjectURL(blob);
+    }
+    return window.__fundlensBlobs[name];
+  }
+  document.querySelectorAll("a[href]").forEach(function (link) {
+    var href = link.getAttribute("href").split("#");
+    if (!pages[href[0]]) return;
+    link.dataset.page = link.getAttribute("href");
+    var give = function () { link.href = address(href[0]) + (href[1] ? "#" + href[1] : ""); };
+    if (link.target === "_blank") give();
+    else ["mousedown", "focus", "touchstart"].forEach(function (e) {
+      link.addEventListener(e, give);
+    });
+  });
+  // Grow the app's frame to the page, so there is one scrollbar and no blank space.
+  var frame = window.frameElement;
+  if (frame) {
+    var fit = function () {
+      frame.style.height = Math.ceil(document.body.scrollHeight + 40) + "px";
+    };
+    fit();
+    new ResizeObserver(fit).observe(document.body);
+  }
+})();
 </script>"""
 
 
@@ -144,7 +177,7 @@ def viewer(pages: dict[str, str]) -> str:
         name: html if name == LINEAGE else html.replace("</body>", NAVIGATE + "</body>")
         for name, html in pages.items()
     }
-    data = json.dumps(with_nav).replace("</", "<\\/")  # keep "</script>" inside the JSON harmless
+    data = json.dumps(with_nav).replace("<", "\\u003c")  # no "<" at all: nothing ends the script
     bootstrap = f"<script>window.__fundlensPages = {data};</script>"
     return with_nav["index.html"].replace("<head>", "<head>" + bootstrap, 1)
 
@@ -207,12 +240,16 @@ with right:
             st.rerun()
         except (PortfolioError, UnicodeDecodeError) as error:
             st.error(f"Could not read {uploaded.name}: {error}")
-    typed = st.text_area(
-        "Or type a small portfolio, one fund per line",
-        placeholder="VOO 10000\nQQQ 5000\nVTI, $2,000",
-        height=120,
-    )
-    if st.button("Use this list", use_container_width=True, disabled=not typed.strip()):
+    # A form sends the text box's current value with the button, so one click is enough
+    # (outside a form the value only arrives when the box loses focus).
+    with st.form("typed", border=False):
+        typed = st.text_area(
+            "Or type a small portfolio, one fund per line",
+            placeholder="VOO 10000\nQQQ 5000\nVTI, $2,000",
+            height=120,
+        )
+        use_list = st.form_submit_button("Use this list", use_container_width=True)
+    if use_list and typed.strip():
         try:
             set_portfolio(frame_from(parse_typed_portfolio(typed, "The list")))
             st.rerun()
@@ -267,28 +304,17 @@ if done := st.session_state.get("run"):
             + ", ".join(f"{p.ticker} ({STATUS[p.status]})" for p in problems)
             + ". The Data quality page has the details."
         )
-    st.write(
-        "The report opens below; use its own menu (Overview, Exposure, ...) to move between "
-        "its pages. Download:"
-    )
-    downloads = st.columns(len(TABS) + 1)
-    downloads[0].download_button(
-        "All (.zip)",
+    note, download = st.columns([3, 1], vertical_alignment="center")
+    note.write("The report opens below; use its own menu to move between its pages.")
+    download.download_button(  # one zip: the pages link to each other, so they travel together
+        "Download report (.zip)",
         zipped(done["pages"], done["csv"]),
         file_name=f"fundlens_{done['quarter']}.zip",
         mime="application/zip",
+        help="All report pages, the lineage page and your portfolio as CSV. Open index.html.",
         use_container_width=True,
     )
-    for column, (title, name) in zip(downloads[1:], TABS, strict=True):
-        column.download_button(
-            title,
-            done["pages"][name],
-            file_name=name,
-            mime="text/html",
-            key=name,
-            use_container_width=True,
-        )
-    components.html(viewer(done["pages"]), height=1200, scrolling=True)
+    components.html(viewer(done["pages"]), height=900)  # the frame then grows to fit its page
 
 st.divider()
 st.caption(
