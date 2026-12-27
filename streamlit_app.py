@@ -29,6 +29,7 @@ import streamlit.components.v1 as components  # noqa: E402
 
 st.set_page_config(page_title="FundLens", page_icon="🔍", layout="wide")
 
+from fundlens import app_views  # noqa: E402
 from fundlens.backend import backend_for  # noqa: E402
 from fundlens.cli import parse_config  # noqa: E402
 from fundlens.column_lineage import write_column_lineage  # noqa: E402
@@ -231,6 +232,34 @@ def zipped(pages: dict[str, str], csv_text: str) -> bytes:
     return buffer.getvalue()
 
 
+def reports_view(done: dict) -> None:
+    note, download = st.columns([3, 1], vertical_alignment="center")
+    note.write("The report opens below; use its own menu to move between its pages.")
+    download.download_button(  # one zip: the pages link to each other, so they travel together
+        "Download report (.zip)",
+        zipped(done["pages"], done["csv"]),
+        file_name=f"fundlens_{done['quarter']}.zip",
+        mime="application/zip",
+        help="All report pages, the lineage page and your portfolio as CSV. Open index.html.",
+        use_container_width=True,
+    )
+    components.html(viewer(done["pages"]), height=900)  # the frame then grows to fit its page
+
+
+VIEWS = {  # name in the switch -> what it shows
+    "Reports": reports_view,
+    "Falls or rises": lambda done: app_views.price_view(done["result"]),
+}
+
+
+@st.fragment  # a changed input re-runs only this function, not the whole page
+def results(done: dict) -> None:
+    view = st.segmented_control(
+        "View", list(VIEWS), default="Reports", required=True, label_visibility="collapsed"
+    )
+    VIEWS[view](done)
+
+
 # --- page -------------------------------------------------------------------------------------
 
 st.title("FundLens")
@@ -322,7 +351,7 @@ if run_col.button("Run", type="primary", use_container_width=True):
 if done := st.session_state.get("run"):
     result = done["result"]
     looked = [p for p in result.positions if p.status == "ok"]
-    st.subheader("3. Reports")
+    st.subheader("3. Results")
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Portfolio", f"${result.total_usd:,.2f}")
     m2.metric("Funds looked through", f"{len(looked)} of {len(result.positions)}")
@@ -335,17 +364,7 @@ if done := st.session_state.get("run"):
             + ", ".join(f"{p.ticker} ({STATUS[p.status]})" for p in problems)
             + ". The Data quality page has the details."
         )
-    note, download = st.columns([3, 1], vertical_alignment="center")
-    note.write("The report opens below; use its own menu to move between its pages.")
-    download.download_button(  # one zip: the pages link to each other, so they travel together
-        "Download report (.zip)",
-        zipped(done["pages"], done["csv"]),
-        file_name=f"fundlens_{done['quarter']}.zip",
-        mime="application/zip",
-        help="All report pages, the lineage page and your portfolio as CSV. Open index.html.",
-        use_container_width=True,
-    )
-    components.html(viewer(done["pages"]), height=900)  # the frame then grows to fit its page
+    results(done)
 
 st.divider()
 st.caption(

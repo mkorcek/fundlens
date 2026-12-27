@@ -300,3 +300,10 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
 - **One company moves at a time.** A price change leaves every other company where it is.
 - **No limit per country for now** (Martin): the funds he holds are almost only US companies. The
   country is in silver but not in gold, so it can be added later without redoing this.
+
+## 22. The what-if views in the app (2026-12-28)
+- **A switch above the results** chooses the view: Reports (the pages as before) or a what-if view.
+  Only the open view is on the page, and an input re-runs only that part (a Streamlit fragment).
+  Inputs are kept while another view is open, and are gone when the browser tab closes.
+- **The views are in `fundlens.app_views`**, not in the reports: they need inputs, and a downloaded
+  report stays a fixed record of one run.
