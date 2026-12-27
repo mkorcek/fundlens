@@ -9,13 +9,14 @@ with by_fund as (
         w.issuer_key,
         w.issuer_name,
         p.ticker,
+        sum(w.weight_pct) as weight_pct,
         sum(cast(p.amount_usd as decimal(38, 2)) * w.weight_pct * 0.01) as usd
     from portfolio_fund p
     join gold.fund_issuer_weight w on w.series_id = p.series_id and w.dataset_quarter = $quarter
     where w.asset_bucket = 'equity'
     group by w.issuer_key, w.issuer_name, p.ticker
 )
-select issuer_key, issuer_name, ticker, usd,
+select issuer_key, issuer_name, ticker, weight_pct, usd,
        sum(usd) over (partition by issuer_key) as issuer_usd
 from by_fund
 order by round(issuer_usd, 2) desc, issuer_key, usd desc, ticker

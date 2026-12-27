@@ -289,3 +289,14 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
 - **The reports follow the app**: a script in the frame reads the app's background colour and sets
   `data-theme` on the page. Downloaded reports have no `data-theme` and stay light, as before, and
   dark pages print as dark text on white.
+
+## 21. What-if calculations (2026-12-28)
+- **No new query for a what-if.** `whatif.py` works on the result of a run: limits compare each
+  company's amount with the limit, a price change is the amount held times the change, and other
+  fund amounts are applied to each fund's weights. `sql/engine/03_exposure.sql` now also returns
+  those weights. A golden test checks that a scenario equals a full run.
+- **Limits count from "more than"**: exactly 5 % is within a 5 % limit. All percentages are of the
+  whole portfolio, funds that could not be looked through included, as on the Exposure page.
+- **One company moves at a time.** A price change leaves every other company where it is.
+- **No limit per country for now** (Martin): the funds he holds are almost only US companies. The
+  country is in silver but not in gold, so it can be added later without redoing this.
