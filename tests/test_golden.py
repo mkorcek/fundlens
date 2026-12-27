@@ -65,7 +65,7 @@ def test_golden_fund(con: Session, ticker: str) -> None:
     (found,) = con.query(
         "select f.series_id, f.accession_number from ref.fund_tickers t "
         "join gold.latest_filing f on f.series_id = t.series_id and f.dataset_quarter = $quarter "
-        "where t.ticker = $ticker",
+        "where t.ticker = $ticker and t.dataset_quarter = $quarter",
         {"quarter": QUARTER, "ticker": ticker},
     )
     assert found == (series, accession)

@@ -31,8 +31,15 @@ def two_funds(tmp_path_factory: pytest.TempPathFactory) -> LookThrough:
     path = tmp_path_factory.mktemp("engine") / "nport.duckdb"
     with duckdb.connect(str(path)) as con:
         con.execute("create schema gold; create schema ref")
-        con.execute("create table ref.fund_tickers (ticker varchar, series_id varchar)")
-        con.execute("insert into ref.fund_tickers values ('AAA','S1'), ('BBB','S2'), ('NOF','S3')")
+        con.execute(
+            "create table ref.fund_tickers "
+            "(ticker varchar, series_id varchar, dataset_quarter varchar)"
+        )
+        # AAA's 2026q2 snapshot row points elsewhere: the 2026q3 look-through must not use it.
+        con.execute(
+            "insert into ref.fund_tickers values ('AAA','S1','2026q3'), ('BBB','S2','2026q3'), "
+            "('NOF','S3','2026q3'), ('AAA','S9','2026q2')"
+        )
         con.execute(
             "create table gold.latest_filing (dataset_quarter varchar, series_id varchar, "
             "accession_number varchar, series_name varchar, cik varchar, sub_type varchar, "

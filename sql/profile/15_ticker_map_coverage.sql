@@ -10,3 +10,4 @@ select
     count(distinct t.series_id) as series,
     count(distinct t.series_id) filter (where t.series_id in (select SERIES_ID from series_with_filing)) as series_with_filing
 from ref.fund_tickers t
+where t.dataset_quarter = $quarter

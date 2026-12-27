@@ -59,7 +59,7 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
   ingest fails and names the new and missing columns. Deciding how to handle drift is left to the
   first quarter that shows it.
 - **Ticker map** `ref.fund_tickers` (ticker trimmed and upper-cased, empty ticker → NULL, CIK
-  zero-padded to 10) is replaced on every ingest when `data/reference/company_tickers_mf.json`
+  zero-padded to 10) is loaded on every ingest (one snapshot per quarter since #17) when `data/reference/company_tickers_mf.json`
   exists; when it is missing, ingest still loads the quarter and says how to get the file. It is
   parsed set-based with `read_json` (row-by-row inserts took 98 s for 28,682 rows; now under 1 s).
   The 2026-12-07 download has 28,682 rows, 1 without a symbol, 12,363 series, of which 10,311 have
@@ -238,3 +238,17 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
 - **Secrets:** host, warehouse id and CLI profile live only in the git-ignored
   `fundlens.local.yaml`; sign-in is the Databricks CLI's OAuth.
 
+
+## 17. The ticker map keeps a snapshot per quarter (2026-12-27)
+- **Martin asked whether the quarterly job keeps history.** bronze, silver and gold already do:
+  each load deletes and re-inserts only its own `dataset_quarter`, so older quarters stay as they
+  were. `ref.fund_tickers` did not: every load replaced the whole table with the SEC's current
+  list, so an old quarter would be resolved with today's tickers.
+- **Now** `ref.fund_tickers` has `dataset_quarter` too: each load stores the list as it was when
+  that quarter was loaded, and `sql/engine/01_resolve.sql` uses that quarter's snapshot. A ticker
+  that later moves to another fund, or disappears, still resolves for the old quarter.
+- **Why snapshots, not valid-from/valid-to rows:** the list is small (about 29,000 rows per
+  quarter), it changes in place without dates, and the rest of the pipeline is keyed by quarter.
+- **Delta time travel** is not the history: it keeps old table versions only for days (VACUUM
+  retention), so history lives in the data, by quarter, on both engines.
+- An old table without the column is recreated on the next ingest (it held one undated copy).

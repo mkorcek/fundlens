@@ -50,8 +50,13 @@ def test_row_counts_match(both, table: str) -> None:
 
 def test_ticker_map_matches(both) -> None:
     dev, prod = both
-    sql = "select count(*), count(distinct ticker), count(series_id) from ref.fund_tickers"
-    assert prod.query(sql) == dev.query(sql)
+    # The demo funds only: each engine's snapshot is the SEC list on the day it was downloaded,
+    # and the SEC changes it between days, so the full lists may differ by a few tickers.
+    sql = (
+        "select ticker, class_id, series_id, cik from ref.fund_tickers "
+        "where dataset_quarter = $quarter and ticker in ('VOO', 'QQQ', 'VUG', 'VTI') order by 1"
+    )
+    assert prod.query(sql, {"quarter": QUARTER}) == dev.query(sql, {"quarter": QUARTER})
 
 
 def _cents(result: LookThrough) -> dict:
