@@ -278,6 +278,8 @@ def results(done: dict) -> None:
             icon=":material/warning:" if check.breaches else ":material/check:",
             color="orange" if check.breaches else "green",
         )
+    if view != "What-if scenario":
+        st.session_state.scenario_open = False  # its table starts again from its last rows
     VIEWS[view](done)
 
 

@@ -263,11 +263,12 @@ def scenario_editor(result: LookThrough, run_id: str) -> pd.DataFrame:
     if state.get("scenario_run") != run_id:
         state.scenario_run = run_id
         state.scenario_rows = None
-        state.scenario_version = state.get("scenario_version", 0) + 1
-    if f"scenario_{state.scenario_version}" not in state:
+        state.scenario_open = False
+    if not state.get("scenario_open"):
         # Not on the page before, or away while another view was open (Streamlit then drops the
         # table's edits): start a new table from the rows as they were last.
-        state.scenario_version += 1
+        state.scenario_open = True
+        state.scenario_version = state.get("scenario_version", 0) + 1  # a new key: a new table
         if state.scenario_rows is None:
             now = [float(p.amount_usd) for p in result.positions]
             state.scenario_rows = pd.DataFrame(

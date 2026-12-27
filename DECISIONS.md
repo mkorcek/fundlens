@@ -314,3 +314,6 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
   for an hour, so trying other amounts is quick.
 - **Overlap compares what two funds hold**, so other amounts never change it. The scenario says so,
   and shows overlap only for a fund that was added.
+- **Streamlit stays at 1.69 for now.** It warns that `components.html`, which shows the reports, and
+  `use_container_width` will be removed. The app installs its packages at every deploy, so without
+  this limit a new Streamlit could break it. Moving to `st.iframe` is a follow-up.

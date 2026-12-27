@@ -111,7 +111,9 @@ def amounts(**usd: int) -> dict[str, Decimal]:
 def test_scenario_starts_with_the_portfolio_unchanged(two_funds: LookThrough) -> None:
     app = open_page(scenario_view_page, two_funds)
     assert "Change an amount" in app.info[0].value
-    app.run()  # the table is kept, not rebuilt, on the next pass
+    version = app.session_state["scenario_version"]
+    app.run()
+    assert app.session_state["scenario_version"] == version  # a new table would drop the edit
     assert not app.exception and "Change an amount" in app.info[0].value
 
 
