@@ -147,7 +147,8 @@ translates them. On Free Edition ingest takes about a minute and the models unde
 ### The web app
 
 `streamlit_app.py` is a small web page on top of the same engine: type or upload a portfolio,
-pick the quarter, press Run, read the reports and download them. Locally:
+pick the quarter, press Run, read the reports and download them. The menu at the top right
+switches between light and dark mode. Locally:
 `.venv/bin/pip install -e ".[app,databricks]"`, then `.venv/bin/streamlit run streamlit_app.py`
 (add `FUNDLENS_ENV=prod` to use Databricks). In the workspace it runs as a Databricks App:
 `databricks bundle deploy -t dev`, then `databricks bundle run fundlens_app -t dev`.
