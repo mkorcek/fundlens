@@ -307,3 +307,5 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
   Inputs are kept while another view is open, and are gone when the browser tab closes.
 - **The views are in `fundlens.app_views`**, not in the reports: they need inputs, and a downloaded
   report stays a fixed record of one run.
+- **Limits start empty**: the user sets one, the app suggests none. Once set, the number of
+  companies above it shows next to the switch in every view.

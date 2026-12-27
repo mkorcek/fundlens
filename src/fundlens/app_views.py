@@ -14,10 +14,11 @@ from html import escape
 import streamlit as st
 
 from fundlens.engine import IssuerExposure, LookThrough
-from fundlens.report import pct, usd
-from fundlens.whatif import price_change
+from fundlens.report import fund_colours, pct, usd
+from fundlens.whatif import LimitCheck, check_limit, price_change
 
 FALL, RISE = "#e15759", "#59a14f"
+MAX_ROWS = 25  # companies listed in a table
 
 # Inherits the app's text colour, and the lines are half-transparent grey: right in light and dark.
 TABLE_CSS = """<style>
@@ -29,6 +30,10 @@ TABLE_CSS = """<style>
 .fl .bars { width: 34%; }
 .fl .bar { display: flex; height: 14px; border-radius: 3px; overflow: hidden; }
 .fl .bar div { height: 100%; }
+.fl-key { font-size: .85rem; margin: 0; }
+.fl-key span { margin-right: 14px; white-space: nowrap; }
+.fl-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+             margin-right: 6px; }
 </style>"""
 
 
@@ -66,6 +71,14 @@ def show_table(headers: Sequence[tuple[str, str]], rows: Sequence[Sequence[str]]
     st.html(f'{TABLE_CSS}<table class="fl"><tr>{head}</tr>{body}</table>')
 
 
+def show_fund_key(colours: dict[str, str]) -> None:
+    items = "".join(
+        f'<span><i style="background: {colour}"></i>{escape(ticker)}</span>'
+        for ticker, colour in colours.items()
+    )
+    st.html(f'{TABLE_CSS}<p class="fl-key">{items}</p>')
+
+
 def company_labels(issuers: Sequence[IssuerExposure]) -> dict[str, str]:
     """Issuer key -> the name to pick it by; a name used by two companies also shows the key."""
     names = Counter(x.issuer_name for x in issuers)
@@ -75,6 +88,81 @@ def company_labels(issuers: Sequence[IssuerExposure]) -> dict[str, str]:
         else f"{x.issuer_name} ({x.issuer_key})"
         for x in issuers
     }
+
+
+def current_limit(result: LookThrough) -> LimitCheck | None:
+    """The check against the limit typed in the Limits view; None until one is set."""
+    value = st.session_state.get("limit_company")
+    if value is None:
+        return None
+    return check_limit(result.issuers, result.total_usd, Decimal(str(value)))
+
+
+def breach_text(check: LimitCheck) -> str:
+    count = len(check.breaches)
+    if not count:
+        return f"No company is above your {check.max_pct.normalize():f}% limit"
+    companies = "1 company is" if count == 1 else f"{count:,} companies are"
+    return f"{companies} above your {check.max_pct.normalize():f}% limit"
+
+
+def limits_view(result: LookThrough) -> None:
+    """The companies above the user's own limit, by how much, and through which funds."""
+    inputs, results = st.columns([1, 2], gap="large")
+    with inputs:
+        st.number_input(
+            "Max % of the portfolio in one company",
+            min_value=0.1,
+            max_value=100.0,
+            value=None,
+            step=0.5,
+            format="%g",
+            key="limit_company",
+            placeholder="For example 5",
+            help="Empty means no limit. Kept until you close the browser tab.",
+            persist_state="session",
+        )
+    with results:
+        check = current_limit(result)
+        if check is None:
+            st.info("Type a limit to see which companies are above it, and through which funds.")
+            return
+        st.markdown(f"#### {breach_text(check)}")
+        if check.breaches:
+            colours = fund_colours(f.ticker for f in result.funds)
+            show_table(
+                [
+                    ("Company", ""),
+                    ("Now", "n"),
+                    ("Over by", "n"),
+                    ("Most through", ""),
+                    ("Through funds", "bars"),
+                ],
+                [limit_row(b.issuer, b.over_usd, colours) for b in check.breaches[:MAX_ROWS]],
+            )
+            show_fund_key(colours)
+        if (more := len(check.breaches) - MAX_ROWS) > 0:
+            st.caption(f"And {more:,} more, all smaller than these.")
+        if near := check.closest_below:
+            st.caption(
+                f"Closest below the limit: {near.issuer_name}, {pct(near.pct_of_portfolio)}."
+            )
+
+
+def limit_row(issuer: IssuerExposure, over: Decimal, colours: dict[str, str]) -> tuple[str, ...]:
+    top, top_usd = max(issuer.by_fund.items(), key=lambda item: item[1])
+    parts = [
+        (issuer.by_fund[t], colour, f"{t} {usd(issuer.by_fund[t])}")
+        for t, colour in colours.items()
+        if t in issuer.by_fund
+    ]
+    return (
+        escape(issuer.issuer_name),
+        pct(issuer.pct_of_portfolio),
+        usd(over),
+        f"{escape(top)} ({pct(top_usd / issuer.usd * 100, 0)})",
+        bar(parts, issuer.usd),
+    )
 
 
 def price_view(result: LookThrough) -> None:

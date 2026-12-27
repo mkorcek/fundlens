@@ -6,6 +6,7 @@ engine's dataclasses; this module only formats them.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -42,6 +43,11 @@ def usd(value: Decimal | float | int, cents: bool = True) -> str:
 def pct(value: Decimal | float | int, places: int = 2) -> str:
     text = f"{value:,.{places}f}%"
     return text[1:] if text.startswith("-") and not round(abs(value), places) else text  # no -0.00%
+
+
+def fund_colours(tickers: Iterable[str]) -> dict[str, str]:
+    """Ticker -> colour, in the portfolio's order, so a fund has one colour everywhere."""
+    return {t: FUND_COLOURS[i % len(FUND_COLOURS)] for i, t in enumerate(tickers)}
 
 
 def edgar_url(cik: str, accession_number: str) -> str:
@@ -88,9 +94,7 @@ def write_reports(result: LookThrough, out_dir: Path, lineage: Path | None = Non
     context = {
         "r": result,
         "generated": date.today(),
-        "fund_colour": {
-            f.ticker: FUND_COLOURS[i % len(FUND_COLOURS)] for i, f in enumerate(result.funds)
-        },
+        "fund_colour": fund_colours(f.ticker for f in result.funds),
         "top": result.issuers[:TOP_ISSUERS],
         "top_max": max((x.usd for x in result.issuers[:TOP_ISSUERS]), default=Decimal(1)),
         "matrix": overlap_matrix(result),
