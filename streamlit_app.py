@@ -115,22 +115,21 @@ def run(text: str, quarter: str) -> dict:
 NAVIGATE = r"""<script>
 (function () {
   var pages = window.__fundlensPages;
-  if (!window.__fundlensBlobs) {  // once per window: the click handler, and page addresses
-    window.__fundlensBlobs = {};
-    document.addEventListener("click", function (event) {
-      var link = event.target.closest("a[data-page]");
-      if (!link || link.target === "_blank" || event.ctrlKey || event.metaKey || event.shiftKey) {
-        return;  // new tabs open the link's own address (below)
-      }
-      event.preventDefault();
-      var target = link.dataset.page.split("#");
-      document.open();
-      document.write(pages[target[0]]);
-      document.close();
-      if (target[1]) setTimeout(function () { location.hash = target[1]; }, 0);
-      else window.scrollTo(0, 0);
-    });
-  }
+  window.__fundlensBlobs = window.__fundlensBlobs || {};  // page addresses, kept per window
+  // Added again by every page: document.open() below drops all listeners, this one included.
+  document.addEventListener("click", function (event) {
+    var link = event.target.closest("a[data-page]");
+    if (!link || link.target === "_blank" || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;  // new tabs open the link's own address (below)
+    }
+    event.preventDefault();
+    var target = link.dataset.page.split("#");
+    document.open();
+    document.write(pages[target[0]]);
+    document.close();
+    if (target[1]) setTimeout(function () { location.hash = target[1]; }, 0);
+    else window.scrollTo(0, 0);
+  });
   // Inside the app the pages have no address of their own, so "Open in new tab" would find
   // nothing. Each link gets one: its page as a blob, carrying the other pages along (the lineage
   // page needs none). Made when the pointer or keyboard first reaches the link.
@@ -158,11 +157,22 @@ NAVIGATE = r"""<script>
       link.addEventListener(e, give);
     });
   });
-  // Grow the app's frame to the page, so there is one scrollbar and no blank space.
+  // Size the app's frame to the page, so there is one scrollbar and no blank space.
+  // The body's own height, not scrollHeight: scrollHeight never drops below the frame's
+  // current height, so a shorter page would keep the longer page's height.
+  // Streamlit puts the frame in a box with the height given in Python, and the
+  // footer is placed after that box, so the box gets the same height as the frame. The box
+  // sits in a flex column with that height as its flex-basis, so the basis changes too.
   var frame = window.frameElement;
   if (frame) {
     var fit = function () {
-      frame.style.height = Math.ceil(document.body.scrollHeight + 40) + "px";
+      var height = Math.ceil(document.body.getBoundingClientRect().height + 40) + "px";
+      frame.style.height = height;
+      var box = frame.parentElement;
+      if (box) {
+        box.style.height = height;
+        box.style.flexBasis = height;
+      }
     };
     fit();
     new ResizeObserver(fit).observe(document.body);
