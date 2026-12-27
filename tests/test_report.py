@@ -61,3 +61,12 @@ def test_overview_page_starts_with_the_portfolio(two_funds: LookThrough, tmp_pat
     assert "30 Jun 2026" in rows["AAA"] and "looked through" in rows["AAA"]
     assert "ticker not found" in rows["UNK"] and "no filing this quarter" in rows["NOF"]
     assert "$5,000.00" in rows["Total"] and "4 funds" in rows["Total"]
+
+
+def test_reports_are_light_unless_the_app_asks_for_dark(
+    two_funds: LookThrough, tmp_path: Path
+) -> None:
+    for path in write_reports(two_funds, tmp_path):
+        html = path.read_text()
+        assert '<html lang="en">' in html  # the app adds data-theme here; a download has none
+        assert '@media screen { :root[data-theme="dark"]' in html

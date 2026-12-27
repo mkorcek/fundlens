@@ -18,7 +18,7 @@
     {% for cell in row %}
     {% if cell.overlap %}
     {# at most 70% blue under dark text: a contrast of 4.7:1 or more on every cell #}
-    <td class="n" style="background: rgba(31, 95, 191, {{ '%.2f' | format(cell.shade * 0.7) }})">
+    <td class="n" style="background: rgba(var(--shade), {{ '%.2f' | format(cell.shade * 0.7) }})">
       <b>{{ cell.overlap.overlap_pct | pct(1) }}</b><br><span style="font-size: 12px">{{ '{:,}'.format(cell.overlap.shared_count) }} shared</span></td>
     {% else %}<td class="n muted">—</td>{% endif %}
     {% endfor %}</tr>

@@ -278,3 +278,14 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
   the app now write next to the reports (and into the zip). In a run it is built from the
   database through the session, so it needs no raw files and works on Databricks; the app builds
   it once per quarter. `fundlens lineage` still writes both pages. Supersedes the link in #12.
+
+## 20. Dark mode (2026-12-28)
+- **The selector is Streamlit's own menu** at the top right: System, Light or Dark. The browser
+  remembers the choice, and switching keeps the portfolio and the results on the page. Streamlit
+  has no public way to switch the theme from a control of our own; the known workarounds change the
+  theme for every user of the app or reload the page, which would lose the portfolio.
+- **Both themes are in `.streamlit/config.toml`**, so "System" (the default) follows the computer.
+  The menu needs `toolbarMode = "viewer"`; "minimal" hid it.
+- **The reports follow the app**: a script in the frame reads the app's background colour and sets
+  `data-theme` on the page. Downloaded reports have no `data-theme` and stay light, as before, and
+  dark pages print as dark text on white.

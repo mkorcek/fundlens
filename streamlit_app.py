@@ -115,6 +115,24 @@ def run(text: str, quarter: str) -> dict:
 NAVIGATE = r"""<script>
 (function () {
   var pages = window.__fundlensPages;
+  // Light or dark: follow the app around the frame, also when it is switched (Streamlit then gives
+  // its container a new class). A report in a tab of its own keeps the theme it was opened with.
+  var root = document.documentElement;
+  var app = window.frameElement && window.parent.document.querySelector(".stApp");
+  function applyTheme() {
+    if (app) {
+      var rgb = window.parent.getComputedStyle(app).backgroundColor.match(/[\d.]+/g).map(Number);
+      window.__fundlensTheme = rgb[0] + rgb[1] + rgb[2] < 384 ? "dark" : "light";
+    }
+    window.__fundlensTheme = window.__fundlensTheme || root.dataset.theme || "light";
+    root.dataset.theme = window.__fundlensTheme;
+  }
+  applyTheme();
+  if (app) {
+    if (window.__fundlensThemeWatch) window.__fundlensThemeWatch.disconnect();  // previous page's
+    window.__fundlensThemeWatch = new MutationObserver(applyTheme);
+    window.__fundlensThemeWatch.observe(app, { attributes: true, attributeFilter: ["class"] });
+  }
   window.__fundlensBlobs = window.__fundlensBlobs || {};  // page addresses, kept per window
   // Added again by every page: document.open() below drops all listeners, this one included.
   document.addEventListener("click", function (event) {
@@ -134,8 +152,9 @@ NAVIGATE = r"""<script>
   // nothing. Each link gets one: its page as a blob, carrying the other pages along (the lineage
   // page needs none). Made when the pointer or keyboard first reaches the link.
   function address(name) {
-    if (!window.__fundlensBlobs[name]) {
-      var html = pages[name];
+    var key = name + " " + window.__fundlensTheme;
+    if (!window.__fundlensBlobs[key]) {
+      var html = pages[name].replace("<html", '<html data-theme="' + window.__fundlensTheme + '"');
       if (name !== "lineage_columns.html") {
         var data = JSON.stringify(pages).replace(/</g, "\\u003c");  // no tag can end the script
         var bootstrap = "<script>window.__fundlensPages = " + data + ";<\/script>";
@@ -143,9 +162,9 @@ NAVIGATE = r"""<script>
         html = html.replace("<head>", function () { return "<head>" + bootstrap; });
       }
       var blob = new Blob([html], { type: "text/html;charset=utf-8" });
-      window.__fundlensBlobs[name] = URL.createObjectURL(blob);
+      window.__fundlensBlobs[key] = URL.createObjectURL(blob);
     }
-    return window.__fundlensBlobs[name];
+    return window.__fundlensBlobs[key];
   }
   document.querySelectorAll("a[href]").forEach(function (link) {
     var href = link.getAttribute("href").split("#");
@@ -153,7 +172,7 @@ NAVIGATE = r"""<script>
     link.dataset.page = link.getAttribute("href");
     var give = function () { link.href = address(href[0]) + (href[1] ? "#" + href[1] : ""); };
     if (link.target === "_blank") give();
-    else ["mousedown", "focus", "touchstart"].forEach(function (e) {
+    ["mousedown", "focus", "touchstart"].forEach(function (e) {
       link.addEventListener(e, give);
     });
   });

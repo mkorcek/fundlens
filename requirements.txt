@@ -5,4 +5,4 @@ pyyaml>=6
 sqlglot>=30,<31
 databricks-sql-connector>=4,<5
 databricks-sdk>=0.40
-streamlit>=1.40,<2
+streamlit>=1.69,<2
