@@ -272,6 +272,9 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
   comma, semicolon, tab or spaces; "$" and thousands commas allowed. It ends in the same checks
   as a CSV file.
 - **"Your portfolio" moved to the top of the Overview page**, so the first page shows what went in.
-- **Reports no longer include the table lineage page** (Martin: the first lineage version did not
-  fit the screen). `fundlens run` and the app write the four report pages only; the lineage
-  pages stay available through `fundlens lineage`. Supersedes the lineage link in #12.
+- **No Lineage tab in the reports** (Martin: the first lineage version did not fit the screen,
+  and a reader of the results may not care about table structure). Instead every report's footer
+  links "How these numbers are calculated" to the column lineage page, which `fundlens run` and
+  the app now write next to the reports (and into the zip). In a run it is built from the
+  database through the session, so it needs no raw files and works on Databricks; the app builds
+  it once per quarter. `fundlens lineage` still writes both pages. Supersedes the link in #12.

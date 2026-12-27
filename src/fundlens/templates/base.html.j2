@@ -88,6 +88,8 @@
     Source: SEC Form N-PORT quarterly data sets (public domain), {{ r.quarter }}. Funds report their
     holdings as of different dates, shown above. Generated {{ generated.isoformat() }} by
     <code>fundlens run</code>. Information only, not investment advice.
+    {% if lineage %}<br><a href="{{ lineage }}">How these numbers are calculated</a>: every table and
+      column, from the SEC files to this report.{% endif %}
   </footer>
 </main>
 {% block script %}{% endblock %}

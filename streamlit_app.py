@@ -11,6 +11,7 @@ must survive a click live in st.session_state (a per-browser-tab dictionary).
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import json
 import sys
@@ -30,6 +31,7 @@ st.set_page_config(page_title="FundLens", page_icon="🔍", layout="wide")
 
 from fundlens.backend import backend_for  # noqa: E402
 from fundlens.cli import parse_config  # noqa: E402
+from fundlens.column_lineage import write_column_lineage  # noqa: E402
 from fundlens.engine import look_through  # noqa: E402
 from fundlens.report import write_reports  # noqa: E402
 from fundlens.resolve import PortfolioError, parse_portfolio, parse_typed_portfolio  # noqa: E402
@@ -41,6 +43,8 @@ TABS = [  # (tab title, report file)
     ("Overlap", "overlap.html"),
     ("Data quality", "data_quality.html"),
 ]
+REPORT_FILES = [name for _, name in TABS]
+LINEAGE = "lineage_columns.html"  # linked from the reports' footer, not a tab
 STATUS = {"ok": "looked through", "unknown_ticker": "ticker not found", "no_filing": "no filing"}
 
 config = parse_config([])  # environment from FUNDLENS_ENV, as for the command line
@@ -83,14 +87,26 @@ def as_csv(df: pd.DataFrame) -> str:
     return "\n".join(lines) + "\n"
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def lineage_page(quarter: str) -> str:
+    """The column lineage page for a quarter; the same for every portfolio, so built once."""
+    with tempfile.TemporaryDirectory() as folder, backend.session(read_only=True) as session:
+        run_config = dataclasses.replace(config, quarter=quarter)  # a copy with one field changed
+        path = write_column_lineage(run_config, Path(folder) / LINEAGE, session)
+        return path.read_text(encoding="utf-8")
+
+
 def run(text: str, quarter: str) -> dict:
     positions = parse_portfolio(text, "your portfolio")
     with backend.session(read_only=True) as session:
         result = look_through(session, positions, quarter)
     with tempfile.TemporaryDirectory() as folder:
         out = Path(folder)
-        write_reports(result, out)
-        pages = {name: (out / name).read_text(encoding="utf-8") for _, name in TABS}
+        (out / LINEAGE).write_text(lineage_page(quarter), encoding="utf-8")
+        write_reports(result, out, out / LINEAGE)
+        pages = {
+            name: (out / name).read_text(encoding="utf-8") for name in [*REPORT_FILES, LINEAGE]
+        }
     return {"quarter": quarter, "result": result, "pages": pages, "csv": text}
 
 
@@ -111,6 +127,14 @@ window.__fundlensNav = window.__fundlensNav || function () {
   });
 };
 window.__fundlensNav();
+if (!document.querySelector("header.top")) {  // the lineage page has no report menu: a way back
+  var back = document.createElement("a");
+  back.href = "index.html";
+  back.textContent = "\u2190 Back to the report";
+  back.style.cssText = "position:fixed;bottom:16px;right:16px;z-index:9;padding:6px 12px;" +
+    "background:#14213d;color:#fff;border-radius:6px;font:13px sans-serif;text-decoration:none";
+  document.body.appendChild(back);
+}
 </script>"""
 
 

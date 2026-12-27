@@ -25,7 +25,7 @@ def test_edgar_url() -> None:
 def test_reports_are_written_self_contained_and_escaped(
     two_funds: LookThrough, tmp_path: Path
 ) -> None:
-    written = write_reports(two_funds, tmp_path)
+    written = write_reports(two_funds, tmp_path, tmp_path / "lineage_columns.html")
     assert [p.name for p in written] == [f"{name}.html" for name in REPORTS]
     pages = {p.stem: p.read_text() for p in written}
     for name, html in pages.items():
@@ -33,7 +33,8 @@ def test_reports_are_written_self_contained_and_escaped(
         assert not re.search(r"<(script|link|img)[^>]+(src|href)=", html), name
         assert "url(" not in html, name
         assert "30 Jun 2026" in html and "31 Jan 2026" in html, name  # as-of dates on every page
-        assert "lineage" not in html.lower(), name  # the lineage pages are not part of a run
+        assert '<a href="lineage_columns.html">How these numbers are calculated</a>' in html, name
+        assert 'href="lineage.html"' not in html and ">Lineage<" not in html, name  # no menu tab
     assert "Your portfolio" in pages["index"] and "Your portfolio" not in pages["exposure"]
     exposure = pages["exposure"]
     assert "Y &amp; Sons &lt;Ltd&gt;" in exposure and "<Ltd>" not in exposure

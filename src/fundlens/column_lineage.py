@@ -34,6 +34,7 @@ from sqlglot.lineage import Node as SqlNode
 from sqlglot.lineage import lineage
 from sqlglot.optimizer.qualify import qualify
 
+from fundlens.backend import Session
 from fundlens.config import Config
 from fundlens.ingest import LINEAGE_COLUMNS, RAW_TABLES, TICKER_MAP_COLUMNS, read_header
 from fundlens.lineage import TEMPLATES_DIR, Node, attach_stats, build_graph
@@ -290,9 +291,13 @@ def engine_reads(sql_dir: Path, columns: dict[str, list[str]]) -> dict[tuple[str
     return reads
 
 
-def build_tables(config: Config, sql_dir: Path = MODEL_SQL_DIR) -> list[Table]:
-    """The table graph without the files and the engine: bronze and ref are where it starts."""
-    headers = {t: read_header(config.raw_dir / f"{t}.tsv") for t in RAW_TABLES}
+def build_tables(
+    config: Config, sql_dir: Path = MODEL_SQL_DIR, headers: dict[str, list[str]] | None = None
+) -> list[Table]:
+    """The table graph without the files and the engine: bronze and ref are where it starts.
+    The SEC file headers come from the raw files unless given (from the bronze tables)."""
+    if headers is None:
+        headers = {t: read_header(config.raw_dir / f"{t}.tsv") for t in RAW_TABLES}
     traced = trace_models(headers, config.ticker_map_path.name, sql_dir)
     graph: list[Node] = [n for n in build_graph(config, sql_dir) if n.id in traced]
     tables = []
@@ -301,7 +306,10 @@ def build_tables(config: Config, sql_dir: Path = MODEL_SQL_DIR) -> list[Table]:
         if n.layer in ("bronze", "ref"):
             file_name = config.ticker_map_path.name if n.layer == "ref" else n.upstream[0]
             detail = f"loaded from {file_name}"
-        tables.append(Table(n.id, n.layer, n.description, n.sql, [], detail, columns=traced[n.id]))
+        sql = n.sql
+        if n.layer == "bronze" and sql.startswith("-- file not found"):  # a run, without raw files
+            sql = f"-- fundlens ingest loads {file_name} as delivered: every column as text"
+        tables.append(Table(n.id, n.layer, n.description, sql, [], detail, columns=traced[n.id]))
         tables[-1].upstream = [u for u in n.upstream if u in traced]
     reads = engine_reads(sql_dir, {t.id: [c.name for c in t.columns] for t in tables})
     for t in tables:
@@ -324,6 +332,48 @@ def attach_types(tables: list[Table], database_path: Path, quarter: str) -> None
             c.type = types.get(c.name, "")
 
 
+def database_columns(session: Session) -> dict[str, list[tuple[str, str]]]:
+    """Columns and types of every layer table, keyed "schema.table" in lower case."""
+    layers = "'bronze', 'ref', 'silver', 'gold'"
+    sql = (
+        "select table_schema, table_name, column_name, data_type from {where}.columns "
+        f"where table_schema in ({layers}) order by table_schema, table_name, ordinal_position"
+    )
+    if session.backend == "databricks":  # its information_schema lives in each catalog
+        rows = session.native(sql.format(where=f"{session.catalog}.information_schema"))
+    else:
+        rows = session.query(sql.format(where="information_schema"))
+    columns: dict[str, list[tuple[str, str]]] = {}
+    for schema, table, column, data_type in rows:
+        columns.setdefault(f"{schema}.{table}".lower(), []).append((column, data_type))
+    return columns
+
+
+def attach_database(tables: list[Table], session: Session, quarter: str) -> None:
+    """Types and row counts through an open session: works on DuckDB and Databricks alike."""
+    columns = database_columns(session)
+    for t in tables:
+        found = columns.get(t.id.lower(), [])
+        types = {name.lower(): data_type for name, data_type in found}
+        for c in t.columns:
+            c.type = types.get(c.name.lower(), "")
+        if found:
+            in_quarter = " where dataset_quarter = $quarter" if "dataset_quarter" in types else ""
+            t.rows = session.query(
+                f"select count(*) from {t.id}{in_quarter}", {"quarter": quarter}
+            )[0][0]
+
+
+def headers_from(session: Session) -> dict[str, list[str]]:
+    """The SEC file headers, read back from the bronze tables (they keep the file's columns)."""
+    columns = database_columns(session)
+    extra = {c.lower() for c in LINEAGE_COLUMNS}
+    return {
+        t: [name for name, _ in columns[f"bronze.{t}".lower()] if name.lower() not in extra]
+        for t in RAW_TABLES
+    }
+
+
 def check_preserved(tables: list[Table]) -> None:
     """Every source a column names must be a traced column, or the page would show dead links."""
     known = {(t.id, c.name) for t in tables for c in t.columns}
@@ -335,7 +385,7 @@ def check_preserved(tables: list[Table]) -> None:
                     raise ValueError(f"{t.id}.{c.name} reads {table}.{column}, which is not traced")
 
 
-def render(tables: list[Table], quarter: str, table_page: str = "lineage.html") -> str:
+def render(tables: list[Table], quarter: str, table_page: str | None = "lineage.html") -> str:
     env = Environment(
         loader=FileSystemLoader(TEMPLATES_DIR),
         autoescape=select_autoescape(enabled_extensions=("html", "j2")),
@@ -347,11 +397,22 @@ def render(tables: list[Table], quarter: str, table_page: str = "lineage.html") 
     )
 
 
-def write_column_lineage(config: Config, output: Path | None = None) -> Path:
-    tables = build_tables(config)
+def write_column_lineage(
+    config: Config, output: Path | None = None, session: Session | None = None
+) -> Path:
+    """The column lineage page. With a session (as in a run), everything comes from the database,
+    so it works without the raw files and on Databricks; the page then has no table-page link."""
+    if session is None:
+        tables = build_tables(config)
+    else:
+        tables = build_tables(config, headers=headers_from(session))
     check_preserved(tables)
-    attach_types(tables, config.database_path, config.quarter)
+    if session is None:
+        attach_types(tables, config.database_path, config.quarter)
+    else:
+        attach_database(tables, session, config.quarter)
     output = output or config.quarter_reports_dir / "lineage_columns.html"
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(render(tables, config.quarter), encoding="utf-8")
+    table_page = None if session else "lineage.html"
+    output.write_text(render(tables, config.quarter, table_page), encoding="utf-8")
     return output
