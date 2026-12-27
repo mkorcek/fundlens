@@ -117,7 +117,7 @@ window.__fundlensNav = window.__fundlensNav || function () {
   document.addEventListener("click", function (event) {
     var link = event.target.closest("a");
     var target = link && (link.getAttribute("href") || "").split("#");
-    if (!target || !window.__fundlensPages[target[0]]) return;
+    if (!target || !window.__fundlensPages[target[0]] || link.target === "_blank") return;
     event.preventDefault();
     document.open();
     document.write(window.__fundlensPages[target[0]]);
@@ -127,20 +127,23 @@ window.__fundlensNav = window.__fundlensNav || function () {
   });
 };
 window.__fundlensNav();
-if (!document.querySelector("header.top")) {  // the lineage page has no report menu: a way back
-  var back = document.createElement("a");
-  back.href = "index.html";
-  back.textContent = "\u2190 Back to the report";
-  back.style.cssText = "position:fixed;bottom:16px;right:16px;z-index:9;padding:6px 12px;" +
-    "background:#14213d;color:#fff;border-radius:6px;font:13px sans-serif;text-decoration:none";
-  document.body.appendChild(back);
-}
+// Links that open a new tab (the lineage page) get a real address: the page itself as a blob,
+// so a click, a middle click and "Open in new tab" all work. It needs no other page.
+document.querySelectorAll('a[target="_blank"]').forEach(function (link) {
+  var page = window.__fundlensPages[link.getAttribute("href")];
+  if (page) {
+    link.href = URL.createObjectURL(new Blob([page], { type: "text/html" }));
+  }
+});
 </script>"""
 
 
 def viewer(pages: dict[str, str]) -> str:
     """The overview page, with every report page carried along for in-frame navigation."""
-    with_nav = {name: html.replace("</body>", NAVIGATE + "</body>") for name, html in pages.items()}
+    with_nav = {  # the lineage page opens in a tab of its own, so it does without the script
+        name: html if name == LINEAGE else html.replace("</body>", NAVIGATE + "</body>")
+        for name, html in pages.items()
+    }
     data = json.dumps(with_nav).replace("</", "<\\/")  # keep "</script>" inside the JSON harmless
     bootstrap = f"<script>window.__fundlensPages = {data};</script>"
     return with_nav["index.html"].replace("<head>", "<head>" + bootstrap, 1)

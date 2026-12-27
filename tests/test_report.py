@@ -33,7 +33,10 @@ def test_reports_are_written_self_contained_and_escaped(
         assert not re.search(r"<(script|link|img)[^>]+(src|href)=", html), name
         assert "url(" not in html, name
         assert "30 Jun 2026" in html and "31 Jan 2026" in html, name  # as-of dates on every page
-        assert '<a href="lineage_columns.html">How these numbers are calculated</a>' in html, name
+        assert (
+            '<a href="lineage_columns.html" target="_blank">How these numbers are calculated</a>'
+            in html
+        ), name
         assert 'href="lineage.html"' not in html and ">Lineage<" not in html, name  # no menu tab
     assert "Your portfolio" in pages["index"] and "Your portfolio" not in pages["exposure"]
     exposure = pages["exposure"]
