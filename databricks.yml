@@ -10,13 +10,15 @@ include:
   - resources/*.yml
 
 sync:
-  exclude:  # the deployed copy needs src/, sql/, jobs/ and fundlens.yaml only
+  exclude:  # the deployed copy needs src/, sql/, jobs/, portfolios/, fundlens.yaml and the app
     - docs/**
     - tests/**
-    - portfolios/**
     - .github/**
 
 variables:
+  app_name:
+    description: Name of the web app (lowercase, at most 30 characters, unique in the workspace).
+    default: fundlens-${workspace.current_user.domain_friendly_name}
   warehouse_id:
     description: SQL warehouse the job sends its SQL to.
     lookup:
@@ -26,8 +28,22 @@ targets:
   dev:
     mode: development  # prefixes the job name with [dev <you>] and pauses its schedule
     default: true
+    # The web app lives in this target only for now: the prod target is deployed by every
+    # quarterly run, which should not create or restart an app (Free Edition allows three).
+    resources:
+      apps:
+        fundlens_app:
+          name: ${var.app_name}
+          description: Look through a portfolio of US funds and ETFs to the companies behind them.
+          source_code_path: .  # the repository: the app needs src/, sql/ and fundlens.yaml
+          resources:
+            - name: sql-warehouse  # app.yaml reads its id as FUNDLENS_WAREHOUSE_ID
+              sql_warehouse:
+                id: ${var.warehouse_id}
+                permission: CAN_USE
   prod:
-    mode: production  # deployed by the GitHub Action, as the service principal fundlens-github,
-                      # into that principal's own folder; the job runs as it too
+    mode: production
+    # Deployed by the GitHub Action as the service principal fundlens-github, into that
+    # principal's own folder; the job runs as it too.
     workspace:
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}

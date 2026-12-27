@@ -15,7 +15,11 @@ work now runs as numbered steps, each its own pull request:
    the Databricks Job `fundlens-quarterly`, which builds bronze, silver and gold. GitHub signs in
    as the service principal `fundlens-github`, which has rights on the `fundlens` catalog only.
 
-Then the app (phase 11) and the write-up (phase 12).
+6. The web app (phase 11): `streamlit_app.py`, a Databricks App in the bundle's dev target
+   (portfolio editor, CSV upload, quarter, Run, the reports with their own menu, downloads). Its
+   own service principal may read the `fundlens` catalog and use the SQL warehouse.
+
+Then the write-up (phase 12).
 
 ## Agreed (2026-12-26)
 - **One set of SQL files**, written for DuckDB and translated by sqlglot for Databricks

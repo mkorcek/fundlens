@@ -36,3 +36,12 @@ def test_reads_positions(tmp_path: Path) -> None:
 def test_rejects_bad_files(tmp_path: Path, text: str, message: str) -> None:
     with pytest.raises(PortfolioError, match=message.replace("[", r"\[").replace("]", r"\]")):
         read_portfolio(_csv(tmp_path, text))
+
+
+def test_portfolio_from_text_as_the_app_sends_it() -> None:
+    from fundlens.resolve import parse_portfolio
+
+    positions = parse_portfolio('\ufeffticker,amount_usd\nvoo,10000.5\n\nQQQ,"5,000"\n', "app")
+    assert positions == [Position("VOO", Decimal("10000.50")), Position("QQQ", Decimal("5000.00"))]
+    with pytest.raises(PortfolioError, match="app line 2"):
+        parse_portfolio("ticker,amount_usd\nVOO,-1\n", "app")

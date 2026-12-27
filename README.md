@@ -98,6 +98,14 @@ then run `ingest`, `model` and `run` with `--env prod`. The SQL files are the sa
 translates them. On Free Edition ingest takes about a minute and the models under a minute.
 `FUNDLENS_TEST_PROD=1 .venv/bin/pytest` checks that every table and every number matches DuckDB.
 
+### The web app
+
+`streamlit_app.py` is a small web page on top of the same engine: type or upload a portfolio,
+pick the quarter, press Run, read the reports and download them. Locally:
+`.venv/bin/pip install -e ".[app,databricks]"`, then `.venv/bin/streamlit run streamlit_app.py`
+(add `FUNDLENS_ENV=prod` to use Databricks). In the workspace it runs as a Databricks App:
+`databricks bundle deploy -t dev`, then `databricks bundle run fundlens_app -t dev`.
+
 Other commands: `fundlens info` (paths in use), `fundlens lineage` (lineage page only; `--columns` for the column-level page) and
 `fundlens profile` (regenerates `docs/data_profile.md`, the data profile behind the rules).
 

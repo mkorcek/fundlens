@@ -1,0 +1,7 @@
+# Databricks App: how the workspace starts the FundLens web app (streamlit_app.py).
+command: ["streamlit", "run", "streamlit_app.py"]
+env:
+  - name: FUNDLENS_ENV
+    value: prod
+  - name: FUNDLENS_WAREHOUSE_ID
+    valueFrom: sql-warehouse  # the app resource of that name, in databricks.yml

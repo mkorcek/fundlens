@@ -27,6 +27,10 @@ databricks = [
     "databricks-sql-connector>=4,<5",
     "databricks-sdk>=0.40",
 ]
+# The web app (streamlit_app.py). The Databricks App installs requirements.txt instead.
+app = [
+    "streamlit>=1.40,<2",
+]
 
 [project.scripts]
 fundlens = "fundlens.cli:main"
