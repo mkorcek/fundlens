@@ -44,6 +44,7 @@ class IssuerExposure:
     usd: Decimal
     pct_of_portfolio: Decimal
     by_fund: dict[str, Decimal]  # ticker -> USD through that fund
+    weights: dict[str, Decimal]  # ticker -> the company's % of that fund's net assets
 
 
 @dataclass(frozen=True)
@@ -107,7 +108,7 @@ def _run(con: Session, name: str, quarter: str) -> list[tuple]:
     return con.query(sql, {"quarter": quarter})
 
 
-def _pct(part: Decimal, total: Decimal) -> Decimal:
+def percent(part: Decimal, total: Decimal) -> Decimal:
     return part * 100 / total if total else Decimal(0)
 
 
@@ -133,15 +134,16 @@ def _fund_summaries(
 
 
 def _issuers(con: Session, quarter: str, total: Decimal) -> list[IssuerExposure]:
-    grouped: dict[str, tuple[str, Decimal, dict[str, Decimal]]] = {}
-    for key, name, ticker, usd, issuer_usd in _run(con, "03_exposure.sql", quarter):
+    grouped: dict[str, IssuerExposure] = {}
+    for key, name, ticker, weight, usd, issuer_usd in _run(con, "03_exposure.sql", quarter):
         # setdefault returns the existing entry or inserts this one; rows arrive sorted by size,
         # and dicts keep insertion order, so the result stays sorted.
-        grouped.setdefault(key, (name, issuer_usd, {}))[2][ticker] = usd
-    return [
-        IssuerExposure(key, name, usd, _pct(usd, total), by_fund)
-        for key, (name, usd, by_fund) in grouped.items()
-    ]
+        issuer = grouped.setdefault(
+            key, IssuerExposure(key, name, issuer_usd, percent(issuer_usd, total), {}, {})
+        )
+        issuer.by_fund[ticker] = usd
+        issuer.weights[ticker] = weight
+    return list(grouped.values())
 
 
 def _buckets(
@@ -156,7 +158,7 @@ def _buckets(
     # liability), so the residual is shown as its own line and the buckets add up to the total.
     usd["net other assets"] = looked_through_usd - sum(usd.values())
     usd["not looked through"] = total - looked_through_usd
-    return [BucketExposure(b, v, _pct(v, total)) for b, v in usd.items()]
+    return [BucketExposure(b, v, percent(v, total)) for b, v in usd.items()]
 
 
 def _overlaps(con: Session, quarter: str) -> list[FundOverlap]:

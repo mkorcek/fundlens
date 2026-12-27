@@ -17,7 +17,8 @@ from fundlens.backend import Session, backend_for
 from fundlens.cli import parse_config
 from fundlens.config import PROJECT_ROOT, Config
 from fundlens.engine import LookThrough, look_through
-from fundlens.resolve import read_portfolio
+from fundlens.resolve import Position, read_portfolio
+from fundlens.whatif import rescale
 
 QUARTER = "2026q3"
 NVDA = "549300S4KLFTLO7GSQ80"
@@ -131,3 +132,17 @@ def test_golden_overlap(demo: LookThrough) -> None:
     for pair, (pct, _, shared) in OVERLAP.items():
         assert abs(got[pair].overlap_pct - Decimal(pct)) <= Decimal("0.1"), pair
         assert got[pair].shared_count == shared, pair
+
+
+def test_golden_scenario_equals_a_full_run(con: Session, demo: LookThrough) -> None:
+    """$2,000 from QQQ to VTI and VUG sold: recalculated, and as a run of its own."""
+    amounts = {"VOO": 10000, "QQQ": 3000, "VUG": 0, "VTI": 4000}
+    amounts = {t: Decimal(a) for t, a in amounts.items()}
+    scenario = rescale(demo.issuers, amounts)
+    run = look_through(con, [Position(t, a) for t, a in amounts.items() if a], QUARTER)
+    assert scenario.total_usd == run.total_usd
+    assert len(scenario.issuers) == len(run.issuers)
+    for got, want in zip(scenario.issuers, run.issuers, strict=True):
+        assert got.issuer_key == want.issuer_key
+        assert abs(got.usd - want.usd) < Decimal("0.0001"), got.issuer_name
+        assert got.by_fund.keys() == want.by_fund.keys()
