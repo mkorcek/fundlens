@@ -7,18 +7,34 @@ changed input answers at once. Needs streamlit, which only the app installs.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal
 from html import escape
 
+import pandas as pd
 import streamlit as st
 
 from fundlens.engine import IssuerExposure, LookThrough
 from fundlens.report import fund_colours, pct, usd
-from fundlens.whatif import LimitCheck, check_limit, price_change
+from fundlens.resolve import ResolvedPosition
+from fundlens.whatif import (
+    CENT,
+    LimitCheck,
+    Scenario,
+    add_weights,
+    check_limit,
+    compare,
+    overlap_pct,
+    price_change,
+    rescale,
+)
+
+# ticker -> what the ticker resolves to, and the fund's companies (engine.look_up_fund)
+FundLookup = Callable[[str], tuple[ResolvedPosition, list[IssuerExposure]]]
 
 FALL, RISE = "#e15759", "#59a14f"
-MAX_ROWS = 25  # companies listed in a table
+MAX_ROWS = 25  # companies listed above a limit
+SCENARIO_ROWS = 15  # companies compared before and after
 
 # Inherits the app's text colour, and the lines are half-transparent grey: right in light and dark.
 TABLE_CSS = """<style>
@@ -92,10 +108,14 @@ def company_labels(issuers: Sequence[IssuerExposure]) -> dict[str, str]:
 
 def current_limit(result: LookThrough) -> LimitCheck | None:
     """The check against the limit typed in the Limits view; None until one is set."""
+    return limit_for(Scenario(result.total_usd, result.issuers))
+
+
+def limit_for(holdings: Scenario) -> LimitCheck | None:
     value = st.session_state.get("limit_company")
     if value is None:
         return None
-    return check_limit(result.issuers, result.total_usd, Decimal(str(value)))
+    return check_limit(holdings.issuers, holdings.total_usd, Decimal(str(value)))
 
 
 def breach_text(check: LimitCheck) -> str:
@@ -220,4 +240,199 @@ def price_view(result: LookThrough) -> None:
             f"You hold {usd(issuer.usd)} of {escape(issuer.issuer_name)}, "
             f"{pct(issuer.pct_of_portfolio)} of your portfolio. Only this company moves here; "
             "in a real fall or rise, others often move too."
+        )
+
+
+def scenario_view(result: LookThrough, run_id: str, lookup: FundLookup) -> None:
+    """Other amounts per fund: before and after side by side."""
+    inputs, results = st.columns([2, 3], gap="large")
+    with inputs:
+        rows = scenario_editor(result, run_id)
+    with results:
+        try:
+            amounts = scenario_amounts(rows)
+        except ValueError as error:
+            st.error(str(error))
+            return
+        scenario_results(result, amounts, lookup)
+
+
+def scenario_editor(result: LookThrough, run_id: str) -> pd.DataFrame:
+    """The table of amounts. It starts from the run's portfolio, and again after a new run."""
+    state = st.session_state
+    if state.get("scenario_run") != run_id:
+        state.scenario_run = run_id
+        state.scenario_rows = None
+        state.scenario_version = state.get("scenario_version", 0) + 1
+    if f"scenario_{state.scenario_version}" not in state:
+        # Not on the page before, or away while another view was open (Streamlit then drops the
+        # table's edits): start a new table from the rows as they were last.
+        state.scenario_version += 1
+        if state.scenario_rows is None:
+            now = [float(p.amount_usd) for p in result.positions]
+            state.scenario_rows = pd.DataFrame(
+                {"ticker": [p.ticker for p in result.positions], "now": now, "scenario": now}
+            )
+        state.scenario_start = state.scenario_rows
+    st.write("Change the amounts under **Scenario**. To try another fund, add a row.")
+    rows = st.data_editor(
+        state.scenario_start,
+        key=f"scenario_{state.scenario_version}",
+        num_rows="dynamic",
+        hide_index=True,
+        width="stretch",
+        disabled=["now"],
+        column_config={
+            "ticker": st.column_config.TextColumn("Ticker", max_chars=10),
+            "now": st.column_config.NumberColumn("Now", format="dollar"),
+            "scenario": st.column_config.NumberColumn("Scenario", min_value=0, format="dollar"),
+        },
+    )
+    state.scenario_rows = rows
+    if st.button("Back to my amounts"):
+        state.scenario_run = None  # the next pass starts over, as after a new run
+        st.rerun(scope="fragment")
+    return rows
+
+
+def scenario_amounts(rows: pd.DataFrame) -> dict[str, Decimal]:
+    """Ticker -> USD from the table's rows; an empty amount counts as 0, a blank row is skipped."""
+    amounts: dict[str, Decimal] = {}
+    for ticker, amount in zip(rows["ticker"], rows["scenario"], strict=True):
+        name = "" if pd.isna(ticker) else str(ticker).strip().upper()
+        value = Decimal(0) if pd.isna(amount) else Decimal(str(amount)).quantize(CENT)
+        if not name:
+            if value:
+                raise ValueError(f"The row with {usd(value)} needs a ticker.")
+            continue
+        if name in amounts:
+            raise ValueError(f"{name} is in the table more than once.")
+        amounts[name] = value
+    return amounts
+
+
+def scenario_results(
+    result: LookThrough, amounts: Mapping[str, Decimal], lookup: FundLookup
+) -> None:
+    before = Scenario(result.total_usd, result.issuers)
+    now = {p.ticker: p.amount_usd for p in result.positions}
+    if {t: a for t, a in amounts.items() if a} == now:
+        st.info("Change an amount to see your portfolio before and after, side by side.")
+        return
+    if not any(amounts.values()):
+        st.info("Every amount is 0, so there is nothing to compare.")
+        return
+
+    issuers = result.issuers
+    added = [t for t, a in amounts.items() if a and t not in now]
+    unknown = {p.ticker for p in result.positions if p.status != "ok"}
+    for ticker in added:
+        with st.spinner(f"Looking up {ticker}..."):
+            position, held = lookup(ticker)
+        if position.status == "ok":
+            issuers = add_weights(issuers, held)
+        else:
+            unknown.add(ticker)
+    after = rescale(issuers, amounts)
+
+    if missing := [t for t, a in amounts.items() if a and t in unknown]:
+        st.warning(
+            f"Not looked through: {', '.join(missing)} (ticker not found, or no filing this "
+            "quarter). The amount counts in the total, but not in any company."
+        )
+    limit_before, limit_after = limit_for(before), limit_for(after)
+    total, companies, limits = st.columns(3)
+    total.metric(
+        "Portfolio",
+        usd(after.total_usd, cents=False),
+        change_text(after.total_usd - before.total_usd, signed_usd),
+        delta_color="off",
+        delta_arrow="off",
+        border=True,
+    )
+    companies.metric(
+        "Companies",
+        f"{len(after.issuers):,}",
+        change_text(len(after.issuers) - len(before.issuers), "{:+,}".format),
+        delta_color="off",
+        delta_arrow="off",
+        border=True,
+    )
+    if limit_before and limit_after:
+        limits.metric(
+            f"Above your {limit_after.max_pct.normalize():f}% limit",
+            f"{len(limit_after.breaches)}",
+            change_text(len(limit_after.breaches) - len(limit_before.breaches), "{:+,}".format),
+            delta_color="off",
+            delta_arrow="off",
+            border=True,
+        )
+    else:
+        limits.metric("Above your limit", "Not set", help="Set one under Limits.", border=True)
+
+    changes = compare(before.issuers, after.issuers)
+    order = st.segmented_control(
+        "Show",
+        ["Largest companies", "Largest changes"],
+        default="Largest companies",
+        required=True,
+        key="scenario_order",
+        persist_state="session",
+        label_visibility="collapsed",
+    )
+    if order == "Largest changes":
+        changes = sorted(changes, key=lambda c: (-abs(c.change_usd), c.issuer_key))
+    show_table(
+        [("Company", ""), ("Before", "n"), ("After", "n"), ("Change in money", "n")],
+        [
+            (
+                escape(c.issuer_name),
+                share(c.before_pct, limit_before),
+                share(c.after_pct, limit_after),
+                signed_usd(c.change_usd),
+            )
+            for c in changes[:SCENARIO_ROWS]
+        ],
+    )
+    notes = [
+        f"% of the portfolio, {min(len(changes), SCENARIO_ROWS)} of {len(changes):,} companies."
+    ]
+    if limit_after:
+        notes.append("Red: above your limit.")
+    st.caption(" ".join(notes))
+    show_overlap(after, amounts, [t for t in added if t not in unknown], unknown)
+
+
+def change_text(change: Decimal | int, signed: Callable[..., str]) -> str:
+    return signed(change) if change else "no change"
+
+
+def share(value: Decimal, limit: LimitCheck | None) -> str:
+    text = pct(value)
+    above = limit is not None and value > limit.max_pct
+    return f'<b style="color: {FALL}">{text}</b>' if above else text
+
+
+def show_overlap(
+    after: Scenario, amounts: Mapping[str, Decimal], added: Sequence[str], unknown: set[str]
+) -> None:
+    """Overlap compares what two funds hold, so other amounts leave it as it is."""
+    if not added:
+        st.caption("The overlap between your funds does not depend on the amounts: no change.")
+        return
+    funds = [t for t, a in amounts.items() if a and t not in unknown]
+    pairs = [
+        (new, other)
+        for new in added
+        for other in funds
+        if other != new and not (other in added and other < new)  # two new funds: one row
+    ]
+    if pairs:
+        st.markdown("**Overlap of the new funds**")
+        show_table(
+            [("Funds", ""), ("Overlap", "n")],
+            [
+                (f"{escape(a)} and {escape(b)}", pct(overlap_pct(after.issuers, a, b), 1))
+                for a, b in pairs
+            ],
         )

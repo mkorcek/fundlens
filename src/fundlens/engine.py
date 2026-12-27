@@ -223,6 +223,30 @@ def _findings(
     return findings
 
 
+def _load_funds(con: Session, looked_through: list[ResolvedPosition]) -> None:
+    """The temporary table that the SQL in sql/engine/ joins the fund weights to."""
+    con.temp_table(
+        "portfolio_fund",
+        [("ticker", "varchar"), ("amount_usd", "decimal(18, 2)"), ("series_id", "varchar")],
+        [(p.ticker, p.amount_usd, p.series_id) for p in looked_through],
+    )
+
+
+def look_up_fund(
+    con: Session, ticker: str, quarter: str
+) -> tuple[ResolvedPosition, list[IssuerExposure]]:
+    """One fund on its own, for $1: whether it is known, and its companies with their weights.
+
+    For a what-if with a fund outside the portfolio: only the two queries that needs, not a run.
+    """
+    amount = Decimal(1)
+    (position,) = resolve(con, [Position(ticker, amount)], quarter)
+    if position.status != "ok":
+        return position, []
+    _load_funds(con, [position])
+    return position, _issuers(con, quarter, amount)
+
+
 def look_through(source: Path | Session, portfolio: list[Position], quarter: str) -> LookThrough:
     """Look through the portfolio. source is a DuckDB file (dev) or an open session (any env)."""
     if isinstance(source, Path):
@@ -232,11 +256,7 @@ def look_through(source: Path | Session, portfolio: list[Position], quarter: str
     total = sum((p.amount_usd for p in portfolio), Decimal(0))
     positions = resolve(con, portfolio, quarter)
     looked_through = [p for p in positions if p.status == "ok"]
-    con.temp_table(
-        "portfolio_fund",
-        [("ticker", "varchar"), ("amount_usd", "decimal(18, 2)"), ("series_id", "varchar")],
-        [(p.ticker, p.amount_usd, p.series_id) for p in looked_through],
-    )
+    _load_funds(con, looked_through)
     reference_date = con.query(
         "select max(report_date) from gold.latest_filing where dataset_quarter = $quarter",
         {"quarter": quarter},

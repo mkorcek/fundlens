@@ -148,7 +148,14 @@ translates them. On Free Edition ingest takes about a minute and the models unde
 
 `streamlit_app.py` is a small web page on top of the same engine: type or upload a portfolio,
 pick the quarter, press Run, read the reports and download them. The menu at the top right
-switches between light and dark mode. Locally:
+switches between light and dark mode. Next to the reports there are three what-if views, which
+answer from the last run without a new one:
+
+- **Limits**: which companies are above your own limit, and through which funds.
+- **Falls or rises**: what one company's price change does to your portfolio, in money.
+- **What-if scenario**: other amounts per fund, or another fund, before and after side by side.
+
+They show facts against your own numbers, not investment advice. Locally:
 `.venv/bin/pip install -e ".[app,databricks]"`, then `.venv/bin/streamlit run streamlit_app.py`
 (add `FUNDLENS_ENV=prod` to use Databricks). In the workspace it runs as a Databricks App:
 `databricks bundle deploy -t dev`, then `databricks bundle run fundlens_app -t dev`.
