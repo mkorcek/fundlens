@@ -16,7 +16,7 @@ import streamlit as st
 
 from fundlens.engine import IssuerExposure, LookThrough
 from fundlens.report import fund_colours, pct, usd
-from fundlens.resolve import ResolvedPosition
+from fundlens.resolve import ResolvedPosition, is_ticker
 from fundlens.whatif import (
     CENT,
     LimitCheck,
@@ -308,6 +308,8 @@ def scenario_amounts(rows: pd.DataFrame) -> dict[str, Decimal]:
             if value:
                 raise ValueError(f"The row with {usd(value)} needs a ticker.")
             continue
+        if not is_ticker(name):
+            raise ValueError(f"Ticker {name!r} may only have letters, digits, dots and hyphens.")
         if name in amounts:
             raise ValueError(f"{name} is in the table more than once.")
         amounts[name] = value

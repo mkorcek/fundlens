@@ -153,3 +153,5 @@ def test_scenario_amounts_from_the_table() -> None:
         scenario_amounts(table(("AAA", 1.0, 1.0), ("aaa", None, 2.0)))
     with pytest.raises(ValueError, match="needs a ticker"):
         scenario_amounts(table((None, None, 2.0)))
+    with pytest.raises(ValueError, match="may only have letters, digits, dots and hyphens"):
+        scenario_amounts(table(("X' OR 1=1 --", None, 2.0)))

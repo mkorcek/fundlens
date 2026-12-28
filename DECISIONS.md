@@ -319,3 +319,16 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
 - **Streamlit stays at 1.69 for now.** It warns that `components.html`, which shows the reports, and
   `use_container_width` will be removed. The app installs its packages at every deploy, so without
   this limit a new Streamlit could break it. Moving to `st.iframe` is a follow-up.
+
+## 23. Security scan of the app (2026-12-28)
+- **Databricks' scan listed 31 warnings, all of one kind**: SQL built by joining text (f-strings).
+  All were read against the deployed code (392ad5c), and none can be exploited:
+  - 28 join only names, quarters and file headers that come from the code, the settings or the SEC
+    files. Quarters must match `2026q3`, and identifiers and paths are quoted.
+  - 1 is not SQL but an error message with the word "like" (`config.py`).
+  - 1 is DuckDB only and passes the values as parameters (`backend.py`, `DuckDBSession`).
+  - 1 carries what a user enters (`backend.py`, `DatabricksSession.temp_table`). `sql_literal`
+    escapes it; eight hostile texts came back from the warehouse unchanged, as plain text.
+- **The app's own identity can only read** the `fundlens` catalog.
+- **Tickers may only have letters, digits, dots and hyphens**, now also from the table, a CSV and
+  the What-if table, as in the typed list. It is a second guard in front of the escaping.
