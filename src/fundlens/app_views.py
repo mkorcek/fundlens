@@ -107,7 +107,7 @@ def company_labels(issuers: Sequence[IssuerExposure]) -> dict[str, str]:
 
 
 def current_limit(result: LookThrough) -> LimitCheck | None:
-    """The check against the limit typed in the Limits view; None until one is set."""
+    """The check against the limit typed in the Concentration limits view; None until one is set."""
     return limit_for(Scenario(result.total_usd, result.issuers))
 
 
@@ -285,8 +285,10 @@ def scenario_editor(result: LookThrough, run_id: str) -> pd.DataFrame:
         disabled=["now"],
         column_config={
             "ticker": st.column_config.TextColumn("Ticker", max_chars=10),
-            "now": st.column_config.NumberColumn("Now", format="dollar"),
-            "scenario": st.column_config.NumberColumn("Scenario", min_value=0, format="dollar"),
+            "now": st.column_config.NumberColumn("Now", default=0.0, format="dollar"),
+            "scenario": st.column_config.NumberColumn(
+                "Scenario", min_value=0, default=0.0, format="dollar"
+            ),
         },
     )
     state.scenario_rows = rows
@@ -344,7 +346,7 @@ def scenario_results(
     limit_before, limit_after = limit_for(before), limit_for(after)
     total, companies, limits = st.columns(3)
     total.metric(
-        "Portfolio",
+        "Scenario total",
         usd(after.total_usd, cents=False),
         change_text(after.total_usd - before.total_usd, signed_usd),
         delta_color="off",
@@ -369,7 +371,9 @@ def scenario_results(
             border=True,
         )
     else:
-        limits.metric("Above your limit", "Not set", help="Set one under Limits.", border=True)
+        limits.metric(
+            "Above your limit", "Not set", help="Set one under Concentration limits.", border=True
+        )
 
     changes = compare(before.issuers, after.issuers)
     order = st.segmented_control(

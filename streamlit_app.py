@@ -257,11 +257,16 @@ def reports_view(done: dict) -> None:
 
 VIEWS = {  # name in the switch -> what it shows
     "Reports": reports_view,
-    "Limits": lambda done: app_views.limits_view(done["result"]),
-    "Falls or rises": lambda done: app_views.price_view(done["result"]),
-    "What-if scenario": lambda done: app_views.scenario_view(
+    "Concentration limits": lambda done: app_views.limits_view(done["result"]),
+    "Stress test": lambda done: app_views.price_view(done["result"]),
+    "What-if": lambda done: app_views.scenario_view(
         done["result"], done["id"], lambda ticker: fund(ticker, done["quarter"])
     ),
+}
+QUESTIONS = {  # the line above a view: what it answers
+    "Concentration limits": "Which companies are above your limit?",
+    "Stress test": "What if a company's share price falls or rises?",
+    "What-if": "What if you change the amounts in your funds?",
 }
 
 
@@ -272,14 +277,16 @@ def results(done: dict) -> None:
         "View", list(VIEWS), default="Reports", required=True, label_visibility="collapsed"
     )
     check = app_views.current_limit(done["result"])
-    if check and view in ("Reports", "Falls or rises"):  # the other two say it themselves
+    if check and view in ("Reports", "Stress test"):  # the other two say it themselves
         limit.badge(
             app_views.breach_text(check),
             icon=":material/warning:" if check.breaches else ":material/check:",
             color="orange" if check.breaches else "green",
         )
-    if view != "What-if scenario":
+    if view != "What-if":
         st.session_state.scenario_open = False  # its table starts again from its last rows
+    if question := QUESTIONS.get(view):
+        st.markdown(f"**{question}**")
     VIEWS[view](done)
 
 
