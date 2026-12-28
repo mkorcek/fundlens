@@ -120,7 +120,11 @@ def test_scenario_starts_with_the_portfolio_unchanged(two_funds: LookThrough) ->
 def test_scenario_other_amounts_and_limit(two_funds: LookThrough) -> None:
     new = amounts(AAA=3000, BBB=1000, UNK=500, NOF=0)
     app = open_page(scenario_page, two_funds, amounts=new, limit_company=20.0)
-    assert metrics(app) == {"Portfolio": "$4,500", "Companies": "3", "Above your 20% limit": "1"}
+    assert metrics(app) == {
+        "Scenario total": "$4,500",
+        "Companies": "3",
+        "Above your 20% limit": "1",
+    }
     assert [m.delta for m in app.metric] == ["-$500.00", "no change", "-1"]
     assert "Not looked through: UNK" in app.warning[0].value
 

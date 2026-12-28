@@ -305,6 +305,8 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
 - **A switch above the results** chooses the view: Reports (the pages as before) or a what-if view.
   Only the open view is on the page, and an input re-runs only that part (a Streamlit fragment).
   Inputs are kept while another view is open, and are gone when the browser tab closes.
+  The three are called Concentration limits, Stress test and What-if, each with the question it
+  answers above it.
 - **The views are in `fundlens.app_views`**, not in the reports: they need inputs, and a downloaded
   report stays a fixed record of one run.
 - **Limits start empty**: the user sets one, the app suggests none. Once set, the number of
