@@ -21,6 +21,7 @@ from fundlens.config import PROJECT_ROOT
 ENGINE_SQL_DIR = PROJECT_ROOT / "sql" / "engine"
 PORTFOLIO_COLUMNS = ["ticker", "amount_usd"]
 CENT = Decimal("0.01")
+TICKER_CHARS = r"[A-Za-z0-9.\-]+"  # what a ticker may consist of, however it is entered
 
 
 class PortfolioError(ValueError):
@@ -60,6 +61,11 @@ class ResolvedPosition:
         return "ok"
 
 
+def is_ticker(text: str) -> bool:
+    """Whether the text can be a ticker: letters, digits, dots and hyphens only."""
+    return re.fullmatch(TICKER_CHARS, text) is not None
+
+
 def read_portfolio(path: Path) -> list[Position]:
     with path.open(newline="", encoding="utf-8-sig") as handle:  # -sig drops an Excel BOM
         return parse_portfolio(handle.read(), path.name)
@@ -86,6 +92,11 @@ def parse_portfolio(text: str, name: str = "portfolio") -> list[Position]:
         ticker, raw_amount = row[0].strip().upper(), row[1].strip().replace(",", "")
         if not ticker:
             raise PortfolioError(f"{path.name} line {line}: empty ticker")
+        if not is_ticker(ticker):
+            raise PortfolioError(
+                f"{path.name} line {line}: ticker {ticker!r} may only have letters, digits, "
+                "dots and hyphens"
+            )
         try:
             amount = Decimal(raw_amount).quantize(CENT, rounding=ROUND_HALF_UP)
         except InvalidOperation:
@@ -105,7 +116,7 @@ def parse_portfolio(text: str, name: str = "portfolio") -> list[Position]:
 
 # One fund per typed line: a ticker, then an amount, split by a comma, semicolon, tab or spaces.
 # The amount may carry a "$" and thousands commas: "VOO, $10,000.50".
-TYPED_LINE = re.compile(r"^([A-Za-z0-9.\-]+)\s*[,;\s]\s*\$?\s*([0-9][0-9,]*(?:\.[0-9]+)?)$")
+TYPED_LINE = re.compile(rf"^({TICKER_CHARS})\s*[,;\s]\s*\$?\s*([0-9][0-9,]*(?:\.[0-9]+)?)$")
 
 
 def parse_typed_portfolio(text: str, name: str = "the text") -> list[Position]:

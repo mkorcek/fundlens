@@ -29,6 +29,9 @@ def test_reads_positions(tmp_path: Path) -> None:
         ("ticker,amount_usd\nVOO,-5\n", "line 2: amount must be positive"),
         ("ticker,amount_usd\nVOO,NaN\n", "line 2: amount must be positive"),
         ("ticker,amount_usd\n,5\n", "line 2: empty ticker"),
+        ("ticker,amount_usd\nVOO,1\nX' OR 1=1 --,5\n", 'line 3: ticker "X\' OR 1=1 --" may only'),
+        ("ticker,amount_usd\n<b>VOO</b>,5\n", "line 2: ticker '<B>VOO</B>' may only have letters"),
+        ('ticker,amount_usd\n"VO\nO",5\n', "may only have letters"),
         ("ticker,amount_usd\nVOO,5,x\n", "line 2: expected 2 values"),
         ("ticker,amount_usd\nVOO,5\nvoo,6\n", "more than once: ['VOO']"),
     ],
@@ -36,6 +39,13 @@ def test_reads_positions(tmp_path: Path) -> None:
 def test_rejects_bad_files(tmp_path: Path, text: str, message: str) -> None:
     with pytest.raises(PortfolioError, match=message.replace("[", r"\[").replace("]", r"\]")):
         read_portfolio(_csv(tmp_path, text))
+
+
+def test_tickers_may_have_digits_dots_and_hyphens() -> None:
+    from fundlens.resolve import parse_portfolio
+
+    positions = parse_portfolio("ticker,amount_usd\nbrk.b,1\nBF-A,2\nX1,3\n")
+    assert [p.ticker for p in positions] == ["BRK.B", "BF-A", "X1"]
 
 
 def test_portfolio_from_text_as_the_app_sends_it() -> None:
