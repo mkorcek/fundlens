@@ -112,3 +112,9 @@ def test_committed_settings_hold_no_workspace_details() -> None:
     prod = yaml.safe_load(REPO_SETTINGS.read_text())["envs"]["prod"]
     assert "host" not in prod and "warehouse_id" not in prod
     assert "cloud.databricks.com" not in REPO_SETTINGS.read_text()
+
+
+def test_web_env_downloads_its_data(tmp_path: Path) -> None:
+    config = parse_config(["--env", "web"], local_path=tmp_path / "absent.yaml")
+    assert (config.backend, config.max_funds) == ("duckdb", 10)
+    assert config.data_url and config.data_url.startswith("https://github.com/")

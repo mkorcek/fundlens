@@ -249,14 +249,16 @@ def price_view(result: LookThrough) -> None:
         )
 
 
-def scenario_view(result: LookThrough, run_id: str, lookup: FundLookup) -> None:
+def scenario_view(
+    result: LookThrough, run_id: str, lookup: FundLookup, max_funds: int | None = None
+) -> None:
     """Other amounts per fund: before and after side by side."""
     inputs, results = st.columns([2, 3], gap="large")
     with inputs:
         rows = scenario_editor(result, run_id)
     with results:
         try:
-            amounts = scenario_amounts(rows)
+            amounts = scenario_amounts(rows, max_funds)
         except ValueError as error:
             st.error(str(error))
             return
@@ -304,7 +306,7 @@ def scenario_editor(result: LookThrough, run_id: str) -> pd.DataFrame:
     return rows
 
 
-def scenario_amounts(rows: pd.DataFrame) -> dict[str, Decimal]:
+def scenario_amounts(rows: pd.DataFrame, max_funds: int | None = None) -> dict[str, Decimal]:
     """Ticker -> USD from the table's rows; an empty amount counts as 0, a blank row is skipped."""
     amounts: dict[str, Decimal] = {}
     for ticker, amount in zip(rows["ticker"], rows["scenario"], strict=True):
@@ -319,6 +321,8 @@ def scenario_amounts(rows: pd.DataFrame) -> dict[str, Decimal]:
         if name in amounts:
             raise ValueError(f"{name} is in the table more than once.")
         amounts[name] = value
+    if max_funds and sum(1 for value in amounts.values() if value) > max_funds:
+        raise ValueError(f"This free app compares at most {max_funds} funds at a time.")
     return amounts
 
 

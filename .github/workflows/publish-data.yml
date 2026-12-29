@@ -1,0 +1,67 @@
+# Publish the web app's data file: export the newest quarter from Databricks (fundlens export: only
+# what the app reads, no CUSIPs) and attach it to the release "app-data", which the app downloads.
+# Runs after every quarterly load, or by hand from the Actions tab. The release is public.
+# Uses the Databricks secrets described in quarterly.yml.
+name: Publish app data
+
+on:
+  workflow_call:  # quarterly.yml starts it after a load, with "secrets: inherit"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-app-data
+  cancel-in-progress: false
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[databricks]"
+      - uses: databricks/setup-cli@main
+      - name: Export the newest quarter
+        run: |
+          id=$(databricks warehouses list -o json \
+            | jq -r '.[] | select(.name == "Serverless Starter Warehouse") | .id')
+          [ -n "$id" ] || { echo "::error::SQL warehouse not found"; exit 1; }
+          FUNDLENS_WAREHOUSE_ID="$id" fundlens export --env prod --output out/fundlens.duckdb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-data
+          path: out/fundlens.duckdb
+          if-no-files-found: error
+          retention-days: 7
+
+  release:  # a job of its own: only this one may write, and it runs no installed packages
+    needs: export
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-data
+      - name: Attach the file to the release
+        run: |
+          gh release view app-data > /dev/null 2>&1 || gh release create app-data \
+            --latest=false --title "Data for the web app" \
+            --notes "One DuckDB file with what the FundLens web app reads, from the SEC's public N-PORT data. Replaced after every quarterly load. No CUSIPs or ISINs."
+          gh release upload app-data fundlens.duckdb --clobber

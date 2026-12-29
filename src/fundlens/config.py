@@ -33,6 +33,7 @@ BACKENDS = ("duckdb", "databricks")
 PATH_KEYS = ("data_dir", "raw_dir", "reports_dir")
 DATABRICKS_REQUIRED = ("catalog", "landing_volume", "portfolios_volume", "reports_volume")
 DATABRICKS_KEYS = (*DATABRICKS_REQUIRED, "host", "warehouse_id", "profile")
+APP_KEYS = ("data_url", "max_funds")  # the hosted app only
 ENV_VARIABLES = {
     "host": "DATABRICKS_HOST",
     "warehouse_id": "FUNDLENS_WAREHOUSE_ID",
@@ -78,6 +79,8 @@ class Config:
     env: str = "dev"
     backend: str = "duckdb"
     databricks: DatabricksSettings | None = None
+    data_url: str | None = None  # the app downloads its DuckDB file from here (fundlens.export)
+    max_funds: int | None = None  # most funds per portfolio in the app; None: no limit
 
     def __post_init__(self) -> None:
         validate_quarter(self.quarter)
@@ -140,7 +143,7 @@ def load_environment(
     merged: dict[str, Any] = {}
     for source, path in ((envs[name], settings_path), (local_envs.get(name), local_path)):
         for key, value in (source or {}).items():
-            if key not in ("backend", *PATH_KEYS, *DATABRICKS_KEYS):
+            if key not in ("backend", *PATH_KEYS, *DATABRICKS_KEYS, *APP_KEYS):
                 raise SettingsError(f"{path.name}: unknown key {key!r} in env {name!r}")
             merged[key] = path.parent / Path(value).expanduser() if key in PATH_KEYS else value
     for key, variable in ENV_VARIABLES.items():
@@ -156,6 +159,7 @@ def config_from_settings(
     fields: dict[str, Any] = {k: settings[k] for k in ("data_dir", "reports_dir") if k in settings}
     if "raw_dir" in settings:
         fields["raw_dir_override"] = settings["raw_dir"]
+    fields.update({k: settings[k] for k in APP_KEYS if k in settings})
     backend = settings.get("backend", "duckdb")
     databricks = None
     if backend == "databricks":

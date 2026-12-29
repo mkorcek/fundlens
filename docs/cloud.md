@@ -16,10 +16,13 @@ flowchart LR
     tables[("Unity Catalog fundlens<br/>bronze, ref, silver, gold")]
     app["App<br/>Streamlit"]
   end
+  release[("GitHub release<br/>app-data")]
+  web["Public app<br/>Streamlit Community Cloud, DuckDB"]
   user(("Investor"))
   sec --> action --> landing --> job --> tables
   tables -- "SQL warehouse" --> app
-  user --> app
+  tables -- "export, no CUSIPs" --> release --> web
+  user --> web
   sec -. "same SQL" .-> laptop
 ```
 
@@ -37,10 +40,21 @@ flowchart LR
 - **The app** (`streamlit_app.py`) reads gold through the warehouse. Its own service principal may
   only read the catalog, and only workspace users can open it.
 
+- **The public app** is the same `streamlit_app.py` on Streamlit Community Cloud, with
+  `FUNDLENS_ENV=web`. It does not touch Databricks: after each load, `publish-data.yml` runs
+  `fundlens export` and attaches one DuckDB file (about 56 MB) to the public release `app-data`.
+  The app downloads it at start and looks for a newer one every 6 hours. The file holds the newest
+  quarter only, and no CUSIPs or ISINs.
+
 ## Cost and limits
 
 - **Cost.** Free Edition and the GitHub free tier cover it: about five Action minutes a quarter
   and a small serverless warehouse that stops when idle.
+- **Streamlit Community Cloud** is free, with
+  [0.7 to 2.7 GB of memory](https://docs.streamlit.io/deploy/streamlit-community-cloud/manage-your-app).
+  The app therefore takes at most 10 funds per portfolio, runs one look-through at a time, and
+  forgets a closed tab's results after 30 seconds. It sleeps after 12 hours without visitors; any
+  visitor can wake it. It is hosted in the United States.
 - **Free Edition limits.** One small SQL warehouse, at most three apps, and an app stops after 24
   hours (restart it under Compute, Apps). No SLA, so it is a demo, not a service. On a paid
   workspace the same bundle deploys unchanged.
@@ -59,6 +73,22 @@ flowchart LR
    databricks bundle deploy -t dev
    databricks bundle run fundlens_app -t dev
    ```
+
+### The public app
+
+1. Publish the data file: in the Actions tab, run **Publish app data** once. After that it follows
+   every quarterly load.
+2. On [share.streamlit.io](https://share.streamlit.io), create an app from this repository, branch
+   `main`, main file `streamlit_app.py`. Under **Advanced settings**, choose Python 3.12 and enter
+   this under **Secrets** (it is a setting, not a secret):
+
+   ```toml
+   FUNDLENS_ENV = "web"
+   ```
+
+To try it on a laptop, run `.venv/bin/fundlens export`, serve `data/export/` with
+`python3 -m http.server 8790`, set `data_url` for `web` in `fundlens.local.yaml` to
+`http://127.0.0.1:8790/fundlens.duckdb`, and start the app with `FUNDLENS_ENV=web`.
 
 ## Run against Databricks from a laptop
 
