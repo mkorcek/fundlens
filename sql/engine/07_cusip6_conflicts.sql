@@ -2,7 +2,6 @@
 -- none holds 90 %: the same company may then appear under an LEI in another fund.
 select
     w.issuer_name,
-    c.cusip6,
     c.lei_count,
     c.top_lei_rows * 100.0 / c.prefix_rows as top_lei_share_pct,
     sum(cast(p.amount_usd as decimal(38, 2)) * w.weight_pct * 0.01) as usd,

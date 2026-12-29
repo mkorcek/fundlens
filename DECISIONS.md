@@ -81,7 +81,7 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
 - **DuckDB-specific in profiling SQL only:** `regexp_full_match`, `strptime`/`strftime`,
   `count(*) filter (...)`, `$quarter` named parameters, `group by all`. The silver and gold SQL will use
   portable forms where they exist.
-- **Revised crosswalk proposal (pending Martin):** the profile showed CUSIP-6 `464287` (iShares
+- **Revised crosswalk proposal (pending Martin):** the profile showed one CUSIP-6 prefix (iShares
   Trust) carrying 48 LEIs, one per ETF, so "majority LEI wins" would mislabel holdings. The proposal
   is now "borrow only when the prefix has exactly one LEI, or one LEI holds at least 90 % of its rows;
   otherwise key on CUSIP6". See `docs/data_profile.md`, decision 2.
@@ -101,10 +101,10 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
   `ACCESSION_NUMBER` wins. Two series (`S000096625`, `S000096626`) tie on everything else.
 - **CUSIP-6 crosswalk:** lend an LEI only when the prefix has exactly one LEI, or one LEI holds at
   least 90 % of the prefix's equity rows; otherwise the holding keys on `CUSIP6:<prefix>`.
-- **Why:** a fund trust shares one prefix across its ETFs (iShares `464287` has 48 LEIs), so a plain
+- **Why:** a fund trust shares one prefix across its ETFs (the iShares one has 48 LEIs), so a plain
   majority would label holdings of other ETFs with one ETF's LEI.
-- **Known cost:** Baker Hughes (`05722G100`) is filed with two LEIs on the same CUSIP (58 and 9 of
-  67 rows, 87 %), so VOO and VTI, which file it without an LEI, key it as `CUSIP6:05722G` while QQQ
+- **Known cost:** Baker Hughes is filed with two LEIs on the same CUSIP (58 and 9 of
+  67 rows, 87 %), so VOO and VTI, which file it without an LEI, key it on the CUSIP prefix while QQQ
   uses the LEI. The two do not merge, which lowers QQQ-VOO and QQQ-VTI overlap by one shared company.
 
 ## 9. Silver and gold models (2026-12-07, Phase 3)
@@ -178,7 +178,7 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
 - **Data quality also lists "companies that may be split":** equity issuers keyed on CUSIP6 because
   their prefix has several LEIs (new model `gold.cusip6_conflict`). For the demo that shows
   TransDigm and Baker Hughes; the exposure filter shows Baker Hughes twice (QQQ under the LEI,
-  VOO/VTI under `CUSIP6:05722G`), which is the visible cost of the 90 % rule.
+  VOO/VTI under the CUSIP prefix), which is the visible cost of the 90 % rule.
 
 ## 13. README and lineage diagram (2026-12-07, Phase 6)
 - **README written for a CTO:** the problem first, then the reports (screenshots in
@@ -341,3 +341,15 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
   what-if are in the app only.
 - **No app link yet:** the Databricks app opens for workspace members only. The link follows once
   the public hosting is chosen.
+
+## 25. No CUSIPs in the reports or the repository (2026-12-29)
+- **Why:** the SEC's data is public, but CUSIP codes belong to CUSIP Global Services, which licenses
+  their use. Showing them adds nothing for an investor, so they go before the repository is public.
+- **Matching is unchanged.** Companies without an LEI are still keyed on `CUSIP6:<prefix>` inside the
+  database. Readers see "no LEI (CUSIP match)" instead (`IssuerExposure.public_key`), and
+  "Unnamed company" where a fund filed a CUSIP as the name (`public_name`).
+- **Data quality:** "Companies that may be split" no longer has a CUSIP-6 column.
+- **Repository:** profile queries 11 and 18 no longer output codes, and their two tables in
+  `docs/data_profile.md` were cut to match by hand. The tests use made-up codes. The data quality
+  screenshot, no longer used by the README, is deleted.
+- **Not done:** the Git history still holds the few codes that were committed earlier.

@@ -4,13 +4,13 @@ from decimal import Decimal
 
 import pytest
 
-from fundlens.engine import LookThrough
+from fundlens.engine import IssuerExposure, LookThrough
 
 pytest.importorskip("streamlit")
 import pandas as pd  # noqa: E402
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
-from fundlens.app_views import scenario_amounts  # noqa: E402
+from fundlens.app_views import company_labels, scenario_amounts  # noqa: E402
 
 
 def price_page() -> None:  # AppTest runs this function's source as a script of its own
@@ -155,3 +155,15 @@ def test_scenario_amounts_from_the_table() -> None:
         scenario_amounts(table((None, None, 2.0)))
     with pytest.raises(ValueError, match="may only have letters, digits, dots and hyphens"):
         scenario_amounts(table(("X' OR 1=1 --", None, 2.0)))
+
+
+def test_company_labels_tell_same_names_apart_without_cusips() -> None:
+    issuers = [
+        IssuerExposure(key, name, Decimal(1), Decimal(1), {}, {})
+        for key, name in [("L1", "Solo"), ("CUSIP6:123ABC", "Twin"), ("CUSIP6:456DEF", "Twin")]
+    ]
+    assert company_labels(issuers) == {
+        "L1": "Solo",
+        "CUSIP6:123ABC": "Twin (no LEI (CUSIP match))",
+        "CUSIP6:456DEF": "Twin (no LEI (CUSIP match)) #2",
+    }

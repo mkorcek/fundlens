@@ -95,9 +95,9 @@ FILINGS = [
 S1, S2 = "0000000001-26-000002", "0000000002-26-000001"
 HOLDINGS = [
     # S1, the chosen amendment
-    _holding(S1, "1", "NVIDIA Corp", NVDA, "67066G104", "40"),
-    _holding(S1, "2", "Alphabet Inc Class A", GOOG, "02079K305", "10"),
-    _holding(S1, "3", "Alphabet Inc Class C", GOOG, "02079K107", "15"),
+    _holding(S1, "1", "NVIDIA Corp", NVDA, "111111101", "40"),
+    _holding(S1, "2", "Alphabet Inc Class A", GOOG, "666666305", "10"),
+    _holding(S1, "3", "Alphabet Inc Class C", GOOG, "666666107", "15"),
     _holding(S1, "4", "Tiny Co", "N/A", "N/A", "1", ASSET_CAT="EP"),
     _holding(S1, "5", "Placeholder Co", "", "000000000", "2"),
     _holding(S1, "6", "S&P 500 future", "N/A", "N/A", "0.5", PAYOFF_PROFILE="N/A",
@@ -114,18 +114,18 @@ HOLDINGS = [
     _holding(S1, "20", "Split Trust A", "SPLITA00000000000001", "444444100", "0.1"),
     _holding(S1, "21", "Split Trust B", "SPLITB00000000000002", "444444200", "0.1"),
     # S2: no LEIs; NVIDIA merges through CUSIP-6, the others fall back.
-    _holding(S2, "31", "NVIDIA Corp.", "N/A", "67066G104", "50"),
+    _holding(S2, "31", "NVIDIA Corp.", "N/A", "111111101", "50"),
     _holding(S2, "32", "Dominant Co", "N/A", "333333100", "20"),
     _holding(S2, "33", "Split Trust", "N/A", "444444300", "20"),
     _holding(S2, "34", "Unlisted Co", "N/A", "N/A", "10"),
     # Holdings of filings that are not chosen
-    _holding("0000000001-26-000001", "41", "NVIDIA Corp", NVDA, "67066G104", "99"),
+    _holding("0000000001-26-000001", "41", "NVIDIA Corp", NVDA, "111111101", "99"),
 ]  # fmt: skip
 IDS = [
-    {"HOLDING_ID": "1", "IDENTIFIERS_ID": "1", "IDENTIFIER_ISIN": "US67066G1040"},
+    {"HOLDING_ID": "1", "IDENTIFIERS_ID": "1", "IDENTIFIER_ISIN": "US1111111010"},
     {"HOLDING_ID": "1", "IDENTIFIERS_ID": "2", "IDENTIFIER_TICKER": "NVDA"},
     {"HOLDING_ID": "1", "IDENTIFIERS_ID": "3", "IDENTIFIER_ISIN": "N/A"},
-    {"HOLDING_ID": "31", "IDENTIFIERS_ID": "4", "IDENTIFIER_ISIN": "US67066G1040"},
+    {"HOLDING_ID": "31", "IDENTIFIERS_ID": "4", "IDENTIFIER_ISIN": "US1111111010"},
 ]
 
 
@@ -173,7 +173,7 @@ def test_silver_types_and_cleans(built: Config) -> None:
 
 def test_identifiers_are_pivoted_to_one_row_per_holding(built: Config) -> None:
     rows = _rows(built, "select isin, ticker from silver.holding where holding_id = '1'")
-    assert rows == [("US67066G1040", "NVDA")]
+    assert rows == [("US1111111010", "NVDA")]
     total = _rows(built, "select count(*) from silver.holding")[0][0]
     assert total == len(HOLDINGS)
 
@@ -189,7 +189,7 @@ def test_filing_choice(built: Config) -> None:
 
 def test_crosswalk_lends_only_unambiguous_leis(built: Config) -> None:
     lend = dict(_rows(built, "select cusip6, lei from silver.cusip6_crosswalk"))
-    assert lend["67066G"] == NVDA
+    assert lend["111111"] == NVDA
     assert lend["333333"] == "DOMINANT000000000001"  # 9 of 10 rows: exactly 90 %
     assert lend["444444"] is None  # 50/50: ambiguous
 

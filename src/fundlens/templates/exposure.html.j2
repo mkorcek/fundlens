@@ -62,15 +62,16 @@
     {% for f in r.funds %}<th class="n">{{ f.ticker }}</th>{% endfor %}</tr></thead>
   <tbody>
   {% for x in r.issuers %}
-  <tr><td class="n muted">{{ loop.index }}</td><td>{{ x.issuer_name }}</td><td class="key">{{ x.issuer_key }}</td>
+  <tr><td class="n muted">{{ loop.index }}</td><td>{{ x.issuer_name }}</td><td class="key">{{ x.public_key }}</td>
     <td class="n">{{ x.usd | usd }}</td><td class="n">{{ x.pct_of_portfolio | pct(3) }}</td>
     {% for f in r.funds %}<td class="n">{{ (x.by_fund[f.ticker] | usd) if f.ticker in x.by_fund else '' }}</td>{% endfor %}</tr>
   {% endfor %}
   </tbody>
 </table></div>
 <p class="muted">Issuer key: the company's LEI where a fund reports one (or one borrowed through
-  its CUSIP), otherwise <code>CUSIP6:</code> and the first six CUSIP characters, otherwise
-  <code>NAME:</code>. See the data quality report for how each fund's companies were keyed.</p>
+  its CUSIP), otherwise <code>no LEI (CUSIP match)</code> where the
+  funds' CUSIP codes tell the companies apart (the codes are licensed, so they are not shown),
+  otherwise <code>NAME:</code> and the name. See the data quality report for how each fund's companies were keyed.</p>
 {% endblock %}
 {% block script %}
 <script>

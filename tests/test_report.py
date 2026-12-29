@@ -1,8 +1,9 @@
 import re
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
-from fundlens.engine import LookThrough
+from fundlens.engine import KeyConflict, LookThrough
 from fundlens.report import REPORTS, edgar_url, pct, usd, write_reports
 
 
@@ -70,3 +71,14 @@ def test_reports_are_light_unless_the_app_asks_for_dark(
         html = path.read_text()
         assert '<html lang="en">' in html  # the app adds data-theme here; a download has none
         assert '@media screen { :root[data-theme="dark"]' in html
+
+
+def test_reports_show_no_cusip_prefix(two_funds: LookThrough, tmp_path: Path) -> None:
+    keyed = replace(two_funds.issuers[0], issuer_key="CUSIP6:123ABC")
+    conflict = KeyConflict("Split Co", 2, 73.0, Decimal(20), "AAA, BBB")
+    result = replace(two_funds, issuers=[keyed, *two_funds.issuers[1:]], key_conflicts=[conflict])
+    pages = {p.stem: p.read_text() for p in write_reports(result, tmp_path)}
+    assert not any("123ABC" in html for html in pages.values())
+    assert "no LEI (CUSIP match)</td>" in pages["exposure"]
+    row = pages["data_quality"].split("<td>Split Co</td>", 1)[1].split("</tr>", 1)[0]
+    assert "73%" in row and "$20.00" in row and "AAA, BBB" in row
