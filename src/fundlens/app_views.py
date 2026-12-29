@@ -96,14 +96,20 @@ def show_fund_key(colours: dict[str, str]) -> None:
 
 
 def company_labels(issuers: Sequence[IssuerExposure]) -> dict[str, str]:
-    """Issuer key -> the name to pick it by; a name used by two companies also shows the key."""
+    """Issuer key -> the name to pick it by; a name used by two companies also shows the key.
+
+    Two companies without an LEI can still look the same then, so those are numbered as well.
+    """
     names = Counter(x.issuer_name for x in issuers)
-    return {
-        x.issuer_key: x.issuer_name
-        if names[x.issuer_name] == 1
-        else f"{x.issuer_name} ({x.issuer_key})"
-        for x in issuers
-    }
+    labels: dict[str, str] = {}
+    seen: Counter[str] = Counter()
+    for x in issuers:
+        label = x.issuer_name
+        if names[label] > 1:
+            label = f"{label} ({x.public_key})"
+        seen[label] += 1
+        labels[x.issuer_key] = label if seen[label] == 1 else f"{label} #{seen[label]}"
+    return labels
 
 
 def current_limit(result: LookThrough) -> LimitCheck | None:

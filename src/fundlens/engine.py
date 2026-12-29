@@ -8,6 +8,7 @@ reports in Phase 5 and the tests use the same numbers.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -37,6 +38,17 @@ class FundSummary:
         return self.position.ticker
 
 
+NO_LEI = "no LEI (CUSIP match)"
+UNNAMED = "Unnamed company"
+# What must not reach a reader: our CUSIP6 key, or a CUSIP that a fund filed in the name field.
+CUSIP_TEXT = re.compile(r"CUSIP6:.*|[0-9]{3}[0-9A-Z]{5}[0-9]", re.IGNORECASE)
+
+
+def public_name(name: str) -> str:
+    """The company's name for a reader. CUSIPs are licensed, so one in its place is not shown."""
+    return UNNAMED if CUSIP_TEXT.fullmatch(name.strip()) else name
+
+
 @dataclass(frozen=True)
 class IssuerExposure:
     issuer_key: str
@@ -45,6 +57,14 @@ class IssuerExposure:
     pct_of_portfolio: Decimal
     by_fund: dict[str, Decimal]  # ticker -> USD through that fund
     weights: dict[str, Decimal]  # ticker -> the company's % of that fund's net assets
+
+    @property
+    def public_key(self) -> str:
+        """The key for a reader: the LEI or the name, but never CUSIP characters."""
+        if self.issuer_key.startswith("CUSIP6:"):
+            return NO_LEI
+        kind, separator, name = self.issuer_key.partition(":")
+        return f"{kind}:{public_name(name)}" if separator else self.issuer_key
 
 
 @dataclass(frozen=True)
@@ -74,7 +94,6 @@ class FundOverlap:
 @dataclass(frozen=True)
 class KeyConflict:
     issuer_name: str
-    cusip6: str
     lei_count: int
     top_lei_share_pct: float
     usd: Decimal
@@ -139,7 +158,8 @@ def _issuers(con: Session, quarter: str, total: Decimal) -> list[IssuerExposure]
         # setdefault returns the existing entry or inserts this one; rows arrive sorted by size,
         # and dicts keep insertion order, so the result stays sorted.
         issuer = grouped.setdefault(
-            key, IssuerExposure(key, name, issuer_usd, percent(issuer_usd, total), {}, {})
+            key,
+            IssuerExposure(key, public_name(name), issuer_usd, percent(issuer_usd, total), {}, {}),
         )
         issuer.by_fund[ticker] = usd
         issuer.weights[ticker] = weight
@@ -164,7 +184,7 @@ def _buckets(
 def _overlaps(con: Session, quarter: str) -> list[FundOverlap]:
     shared: dict[tuple[str, str], list[SharedIssuer]] = {}
     for a, b, key, name, wa, wb in _run(con, "06_overlap_top_shared.sql", quarter):
-        shared.setdefault((a, b), []).append(SharedIssuer(key, name, wa, wb))
+        shared.setdefault((a, b), []).append(SharedIssuer(key, public_name(name), wa, wb))
     return [
         FundOverlap(a, b, pct, n, shared.get((a, b), []))
         for a, b, pct, n in _run(con, "05_overlap.sql", quarter)
@@ -272,7 +292,10 @@ def look_through(source: Path | Session, portfolio: list[Position], quarter: str
         buckets=_buckets(con, quarter, total, looked_through_usd),
         issuers=_issuers(con, quarter, total),
         overlaps=_overlaps(con, quarter),
-        key_conflicts=[KeyConflict(*r) for r in _run(con, "07_cusip6_conflicts.sql", quarter)],
+        key_conflicts=[
+            KeyConflict(public_name(name), *rest)
+            for name, *rest in _run(con, "07_cusip6_conflicts.sql", quarter)
+        ],
         findings=_findings(positions, funds, quarter, reference_date),
     )
     log.info(

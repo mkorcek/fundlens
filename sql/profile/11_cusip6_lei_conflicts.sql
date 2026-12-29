@@ -13,7 +13,9 @@ ranked as (
               count(*) over (partition by cusip6) as leis, sum(n) over (partition by cusip6) as rows_total
     from pairs
 )
-select cusip6, max(issuer_name) filter (where rk = 1) as issuer_name, max(leis) as leis,
+-- the prefix itself is not shown (CUSIPs are licensed), nor a CUSIP filed in the name field
+select max(case when regexp_full_match(issuer_name, '[0-9]{3}[0-9A-Z]{5}[0-9]') then '(a CUSIP, filed as the name)'
+                else issuer_name end) filter (where rk = 1) as issuer_name, max(leis) as leis,
        max(lei) filter (where rk = 1) as majority_lei, max(n) filter (where rk = 1) as majority_rows,
        max(rows_total) - max(n) filter (where rk = 1) as other_rows
 from ranked

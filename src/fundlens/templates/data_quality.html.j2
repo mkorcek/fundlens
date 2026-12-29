@@ -53,9 +53,9 @@
   safely. They are keyed on the CUSIP prefix instead. If another of your funds reports the same
   company with an LEI, it shows up twice in the exposure report.</p>
 <div class="table-wrap"><table>
-  <tr><th>Company</th><th>CUSIP-6</th><th class="n">LEIs under the prefix</th><th class="n">Most common LEI's share</th><th class="n">Your exposure</th><th>Funds</th></tr>
+  <tr><th>Company</th><th class="n">LEIs under the prefix</th><th class="n">Most common LEI's share</th><th class="n">Your exposure</th><th>Funds</th></tr>
   {% for k in r.key_conflicts %}
-  <tr><td>{{ k.issuer_name }}</td><td class="key">{{ k.cusip6 }}</td><td class="n">{{ k.lei_count }}</td>
+  <tr><td>{{ k.issuer_name }}</td><td class="n">{{ k.lei_count }}</td>
     <td class="n">{{ k.top_lei_share_pct | pct(0) }}</td><td class="n">{{ k.usd | usd }}</td><td>{{ k.funds }}</td></tr>
   {% endfor %}
 </table></div>

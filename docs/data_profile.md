@@ -22,7 +22,7 @@ What the data says about the rules in `CLAUDE.md`, with the query that shows it:
 | 6 | Derivatives are `ASSET_CAT` DE (FUT, SWP) | Derivatives span 6 codes (DE, DFE, DIR, DCR, DCO, DO) and 7 derivative types; 19 EC rows are warrants (queries 6, 8) | adjust: derivatives = `DERIVATIVE_CAT` not null, which also takes the 19 warrants out of equity |
 | 7 | Exposure = EC + EP, Long | 1,876,139 rows; 22,214 short equity rows are excluded (queries 6, 9) | confirmed |
 | 8 | Issuer key: LEI → LEI via CUSIP-6 → `CUSIP6:` → `NAME:` | 81.2 % of exposure rows have an LEI, 9.9 % only a CUSIP, 8.9 % neither (query 9); 627,248 placeholder CUSIPs must count as missing (query 10) | confirm, and add placeholders as missing |
-| 9 | CUSIP-6 crosswalk | 665 of 13,058 prefixes carry several LEIs; the extreme is iShares Trust (`464287`) with 48 LEIs, one per ETF (queries 11, 12). Of 186,081 CUSIP-only rows, 48,935 find exactly one LEI, 5,476 a dominant one, 5,174 only ambiguous ones, 126,496 none (query 13) | decided: the 90 % rule below |
+| 9 | CUSIP-6 crosswalk | 665 of 13,058 prefixes carry several LEIs; the extreme is iShares Trust with 48 LEIs, one per ETF (queries 11, 12). Of 186,081 CUSIP-only rows, 48,935 find exactly one LEI, 5,476 a dominant one, 5,174 only ambiguous ones, 126,496 none (query 13) | decided: the 90 % rule below |
 | 10 | `HOLDING_ID` joins to `IDENTIFIERS` | 1,165,496 holdings have 2 or 3 identifier rows, never more than 1 ISIN (query 16) | adjust: pivot to one row per holding before joining |
 | 11 | Tickers resolve to series via `company_tickers_mf.json` | 87.3 % of ticker rows have a filing this quarter (query 15); the rest go to the data quality report as "no filing" | confirmed |
 
@@ -424,23 +424,23 @@ order by holding_rows desc
 
 The crosswalk borrows an LEI through CUSIP-6, so a prefix with several LEIs needs a rule. Decided (2026-12-07): lend an LEI only when it holds at least 90 % of the prefix's rows, otherwise key on CUSIP6; conflicts go to the data quality report.
 
-| cusip6 | issuer_name | leis | majority_lei | majority_rows | other_rows |
-|---|---|---:|---|---:|---:|
-| 023135 | AMAZON.COM INC | 2 | ZXTILKJKG63JELOEG630 | 2,288 | 1 |
-| 478160 | 02079K305 | 3 | 549300G0CFPGEF6X2043 | 1,583 | 3 |
-| 17275R | CISCO SYSTEMS INC | 2 | 549300LKFJ962MZ46593 | 1,432 | 124 |
-| 949746 | WELLS FARGO & CO | 2 | PBLD0EJDB5FWOLXP3B76 | 1,295 | 1 |
-| 65339F | NEXTERA ENERGY INC | 3 | 254900RHL9MEUS5NKX63 | 1,229 | 19 |
-| 040413 | ARISTA NETWORKS INC | 2 | 635400H1WKBLOQERUU95 | 1,209 | 1 |
-| 464287 | ISHARES 20+ YEAR TSY. BD. | 48 | 5493000860OXIC4B5K91 | 469 | 684 |
-| 443201 | HOWMET AEROSPACE INC | 2 | 549300HO5WFZUT5N2T22 | 1,001 | 13 |
-| 609839 | MONOLITHIC POWER SYS. INC | 2 | 529900TB7O85LSZ1XU31 | 1,009 | 3 |
-| 701094 | PARKER HANNIFIN CORP | 2 | 5493002CONDB4N2HKI23 | 992 | 1 |
-| 125523 | CIGNA CORP | 2 | 549300VIWYMSIGT1U456 | 979 | 6 |
-| 219350 | CORNING INC | 2 | 549300X2937PB0CJ7I56 | 969 | 1 |
-| 95040Q | WELLTOWER INC | 2 | 254900F33BIAR82QTA19 | 933 | 20 |
-| 21037T | CONSTELLATION ENERGY | 2 | 549300F8Y20RYGNGV346 | 929 | 1 |
-| 693475 | PNC FINANCIAL SERVICES | 2 | CFGNEKW0P8842LEUIA51 | 904 | 1 |
+| issuer_name | leis | majority_lei | majority_rows | other_rows |
+|---|---:|---|---:|---:|
+| AMAZON.COM INC | 2 | ZXTILKJKG63JELOEG630 | 2,288 | 1 |
+| (a CUSIP, filed as the name) | 3 | 549300G0CFPGEF6X2043 | 1,583 | 3 |
+| CISCO SYSTEMS INC | 2 | 549300LKFJ962MZ46593 | 1,432 | 124 |
+| WELLS FARGO & CO | 2 | PBLD0EJDB5FWOLXP3B76 | 1,295 | 1 |
+| NEXTERA ENERGY INC | 3 | 254900RHL9MEUS5NKX63 | 1,229 | 19 |
+| ARISTA NETWORKS INC | 2 | 635400H1WKBLOQERUU95 | 1,209 | 1 |
+| ISHARES 20+ YEAR TSY. BD. | 48 | 5493000860OXIC4B5K91 | 469 | 684 |
+| HOWMET AEROSPACE INC | 2 | 549300HO5WFZUT5N2T22 | 1,001 | 13 |
+| MONOLITHIC POWER SYS. INC | 2 | 529900TB7O85LSZ1XU31 | 1,009 | 3 |
+| PARKER HANNIFIN CORP | 2 | 5493002CONDB4N2HKI23 | 992 | 1 |
+| CIGNA CORP | 2 | 549300VIWYMSIGT1U456 | 979 | 6 |
+| CORNING INC | 2 | 549300X2937PB0CJ7I56 | 969 | 1 |
+| WELLTOWER INC | 2 | 254900F33BIAR82QTA19 | 933 | 20 |
+| CONSTELLATION ENERGY | 2 | 549300F8Y20RYGNGV346 | 929 | 1 |
+| PNC FINANCIAL SERVICES | 2 | CFGNEKW0P8842LEUIA51 | 904 | 1 |
 
 <details><summary><code>sql/profile/11_cusip6_lei_conflicts.sql</code></summary>
 
@@ -460,7 +460,9 @@ ranked as (
               count(*) over (partition by cusip6) as leis, sum(n) over (partition by cusip6) as rows_total
     from pairs
 )
-select cusip6, max(issuer_name) filter (where rk = 1) as issuer_name, max(leis) as leis,
+-- the prefix itself is not shown (CUSIPs are licensed), nor a CUSIP filed in the name field
+select max(case when regexp_full_match(issuer_name, '[0-9]{3}[0-9A-Z]{5}[0-9]') then '(a CUSIP, filed as the name)'
+                else issuer_name end) filter (where rk = 1) as issuer_name, max(leis) as leis,
        max(lei) filter (where rk = 1) as majority_lei, max(n) filter (where rk = 1) as majority_rows,
        max(rows_total) - max(n) filter (where rk = 1) as other_rows
 from ranked
@@ -675,30 +677,30 @@ order by t.ticker
 
 A sanity check on a fund everyone knows: the largest positions of the Vanguard S&P 500 ETF as reported.
 
-| issuer_name | issuer_lei | issuer_cusip | asset_cat | pct_of_net_assets |
-|---|---|---|---|---:|
-| NVIDIA Corp | 549300S4KLFTLO7GSQ80 | 67066G104 | EC | 7.5142 |
-| Apple Inc | HWUPKR0MPOU8FGXBT394 | 037833100 | EC | 6.59 |
-| Microsoft Corp | INR2EJN1ERAN0W5ZP974 | 594918104 | EC | 4.2966 |
-| Amazon.com Inc | ZXTILKJKG63JELOEG630 | 023135106 | EC | 3.6178 |
-| Alphabet Inc | 5493006MHB84DD0ZWV18 | 02079K305 | EC | 3.2493 |
-| Broadcom Inc | 549300WV6GIDOZJTV909 | 11135F101 | EC | 2.7732 |
-| Alphabet Inc | 5493006MHB84DD0ZWV18 | 02079K107 | EC | 2.5894 |
-| Micron Technology Inc | B3DXGBC8GAIYWI2Z0172 | 595112103 | EC | 2.0186 |
-| Meta Platforms Inc | BQ4BKCS1HXDV9HN80Z93 | 30303M102 | EC | 1.9182 |
-| Tesla Inc | 54930043XZGB27CTOV49 | 88160R101 | EC | 1.8361 |
+| issuer_name | issuer_lei | asset_cat | pct_of_net_assets |
+|---|---|---|---:|
+| NVIDIA Corp | 549300S4KLFTLO7GSQ80 | EC | 7.5142 |
+| Apple Inc | HWUPKR0MPOU8FGXBT394 | EC | 6.59 |
+| Microsoft Corp | INR2EJN1ERAN0W5ZP974 | EC | 4.2966 |
+| Amazon.com Inc | ZXTILKJKG63JELOEG630 | EC | 3.6178 |
+| Alphabet Inc | 5493006MHB84DD0ZWV18 | EC | 3.2493 |
+| Broadcom Inc | 549300WV6GIDOZJTV909 | EC | 2.7732 |
+| Alphabet Inc | 5493006MHB84DD0ZWV18 | EC | 2.5894 |
+| Micron Technology Inc | B3DXGBC8GAIYWI2Z0172 | EC | 2.0186 |
+| Meta Platforms Inc | BQ4BKCS1HXDV9HN80Z93 | EC | 1.9182 |
+| Tesla Inc | 54930043XZGB27CTOV49 | EC | 1.8361 |
 
 <details><summary><code>sql/profile/18_voo_top_holdings.sql</code></summary>
 
 ```sql
 -- title: VOO, top 10 holdings by weight
 -- why: A sanity check on a fund everyone knows: the largest positions of the Vanguard S&P 500 ETF as reported.
-select h.ISSUER_NAME as issuer_name, h.ISSUER_LEI as issuer_lei, h.ISSUER_CUSIP as issuer_cusip,
+select h.ISSUER_NAME as issuer_name, h.ISSUER_LEI as issuer_lei,
        h.ASSET_CAT as asset_cat, round(try_cast(h.PERCENTAGE as double), 4) as pct_of_net_assets
 from ref.fund_tickers t
 join bronze.FUND_REPORTED_INFO i on i.SERIES_ID = t.series_id and i.dataset_quarter = $quarter
 join bronze.FUND_REPORTED_HOLDING h on h.ACCESSION_NUMBER = i.ACCESSION_NUMBER and h.dataset_quarter = $quarter
-where t.ticker = 'VOO'
+where t.ticker = 'VOO' and t.dataset_quarter = $quarter
 order by try_cast(h.PERCENTAGE as double) desc
 limit 10
 ```

@@ -18,7 +18,7 @@ What the data says about the rules in `CLAUDE.md`, with the query that shows it:
 | 6 | Derivatives are `ASSET_CAT` DE (FUT, SWP) | Derivatives span 6 codes (DE, DFE, DIR, DCR, DCO, DO) and 7 derivative types; 19 EC rows are warrants (queries 6, 8) | adjust: derivatives = `DERIVATIVE_CAT` not null, which also takes the 19 warrants out of equity |
 | 7 | Exposure = EC + EP, Long | 1,876,139 rows; 22,214 short equity rows are excluded (queries 6, 9) | confirmed |
 | 8 | Issuer key: LEI → LEI via CUSIP-6 → `CUSIP6:` → `NAME:` | 81.2 % of exposure rows have an LEI, 9.9 % only a CUSIP, 8.9 % neither (query 9); 627,248 placeholder CUSIPs must count as missing (query 10) | confirm, and add placeholders as missing |
-| 9 | CUSIP-6 crosswalk | 665 of 13,058 prefixes carry several LEIs; the extreme is iShares Trust (`464287`) with 48 LEIs, one per ETF (queries 11, 12). Of 186,081 CUSIP-only rows, 48,935 find exactly one LEI, 5,476 a dominant one, 5,174 only ambiguous ones, 126,496 none (query 13) | decided: the 90 % rule below |
+| 9 | CUSIP-6 crosswalk | 665 of 13,058 prefixes carry several LEIs; the extreme is iShares Trust with 48 LEIs, one per ETF (queries 11, 12). Of 186,081 CUSIP-only rows, 48,935 find exactly one LEI, 5,476 a dominant one, 5,174 only ambiguous ones, 126,496 none (query 13) | decided: the 90 % rule below |
 | 10 | `HOLDING_ID` joins to `IDENTIFIERS` | 1,165,496 holdings have 2 or 3 identifier rows, never more than 1 ISIN (query 16) | adjust: pivot to one row per holding before joining |
 | 11 | Tickers resolve to series via `company_tickers_mf.json` | 87.3 % of ticker rows have a filing this quarter (query 15); the rest go to the data quality report as "no filing" | confirmed |
 

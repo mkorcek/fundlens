@@ -7,7 +7,7 @@ UNK ($500) is not in the ticker map; NOF ($500) has a series but no filing. Tota
 
 from decimal import Decimal
 
-from fundlens.engine import LookThrough
+from fundlens.engine import NO_LEI, UNNAMED, IssuerExposure, LookThrough, public_name
 
 
 def test_resolution(two_funds: LookThrough) -> None:
@@ -68,3 +68,15 @@ def test_findings(two_funds: LookThrough) -> None:
 
 def test_key_conflicts_only_cover_equity(two_funds: LookThrough) -> None:
     assert two_funds.key_conflicts == []  # CUSIP6:999999 is a conflict, but held as "other"
+
+
+def test_readers_see_no_cusips() -> None:
+    def issuer(key: str) -> IssuerExposure:
+        return IssuerExposure(key, "X", Decimal(1), Decimal(1), {}, {})
+
+    assert issuer("CUSIP6:123ABC").public_key == NO_LEI
+    assert issuer("549300S4KLFTLO7GSQ80").public_key == "549300S4KLFTLO7GSQ80"
+    assert issuer("NAME:ACME CORP").public_key == "NAME:ACME CORP"
+    assert issuer("NAME:123ABC101").public_key == f"NAME:{UNNAMED}"  # a CUSIP filed as the name
+    assert public_name("123ABC101") == public_name("CUSIP6:123ABC") == UNNAMED
+    assert public_name("3M Co") == "3M Co"
