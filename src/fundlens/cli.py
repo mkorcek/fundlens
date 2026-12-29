@@ -7,6 +7,7 @@ fundlens run --portfolio portfolios/demo.csv --quarter 2026q3
                                      look through a portfolio; write the HTML reports
 fundlens lineage --quarter 2026q3    write reports/<quarter>/lineage.html
 fundlens lineage --columns           write reports/<quarter>/lineage_columns.html (column level)
+fundlens export                      write the hosted app's data file for the newest quarter
 fundlens info                        show the environment and paths FundLens will use
 
 Every command takes --env dev (DuckDB on this machine, the default) or --env prod (Databricks);
@@ -77,6 +78,10 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="write the column-level page lineage_columns.html instead of lineage.html",
     )
+    export = sub.add_parser(
+        "export", parents=[common], help="write the small data file that the hosted app reads"
+    )
+    export.add_argument("--output", type=Path, help="default: <data dir>/export/fundlens.duckdb")
     sub.add_parser("profile", parents=[common], help="write docs/data_profile.md from SQL")
     return parser
 
@@ -218,6 +223,28 @@ def _run(config: Config, portfolio: Path) -> int:
     return 0
 
 
+def _export(config: Config, quarter: str | None, output: Path | None) -> int:
+    from fundlens.backend import backend_for
+    from fundlens.export import FILE_NAME, ExportError, write_export
+
+    log = logging.getLogger("fundlens")
+    if config.backend == "duckdb" and not config.database_path.exists():
+        log.error("no database at %s: run ingest and model first", config.database_path)
+        return 1
+    output = output or config.data_dir / "export" / FILE_NAME
+    try:
+        with backend_for(config).session(read_only=True) as session:
+            result = write_export(config, session, output, quarter)
+    except ExportError as error:
+        log.error("%s", error)
+        return 1
+    log.info(
+        "wrote %s: %s, %s companies, %.0f MB",
+        *(result.path, result.quarter, f"{result.companies:,}", result.bytes / 1e6),
+    )
+    return 0
+
+
 def _profile(config: Config) -> int:
     from fundlens.profile import profile_quarter
 
@@ -248,7 +275,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             log.error("%s runs on the local DuckDB database only: use --env dev", args.command)
             return 2
         d = config.databricks
-        if args.command in ("ingest", "model", "run") and d and not (d.host and d.warehouse_id):
+        if (
+            args.command in ("ingest", "model", "run", "export")
+            and d
+            and not (d.host and d.warehouse_id)
+        ):
             log.error(
                 "env %s needs host and warehouse_id: set them in fundlens.local.yaml, or "
                 "DATABRICKS_HOST and FUNDLENS_WAREHOUSE_ID",
@@ -261,6 +292,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _model(config)
     if args.command == "run":
         return _run(config, args.portfolio)
+    if args.command == "export":  # without --quarter: the newest one, not the default
+        return _export(config, getattr(args, "quarter", None), args.output)
     if args.command == "lineage":
         return _lineage(config, args.mermaid, args.columns)
     if args.command == "profile":

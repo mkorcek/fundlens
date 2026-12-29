@@ -1,5 +1,6 @@
 # FundLens environments. Committed to git, so no secrets and no workspace addresses here.
 #   dev:  runs on this machine with DuckDB (data/nport.duckdb).
+#   web:  the public app on Streamlit Community Cloud: DuckDB on a data file it downloads.
 #   prod: runs on Databricks; the catalog, schemas and volumes below are the agreed layout.
 # Choose with --env, or the FUNDLENS_ENV environment variable; default_env applies otherwise.
 # Machine-specific values go in the git-ignored fundlens.local.yaml (see fundlens.local.yaml.example).
@@ -12,6 +13,12 @@ envs:
     data_dir: data          # DuckDB database and reference files
     reports_dir: reports
     # raw_dir: folder with the SEC N-PORT TSVs; default data/raw/<quarter>/
+
+  web:
+    backend: duckdb
+    # Written by `fundlens export` and published by .github/workflows/publish-data.yml.
+    data_url: https://github.com/mkorcek/fundlens/releases/download/app-data/fundlens.duckdb
+    max_funds: 10           # per portfolio: the free machine has little memory
 
   prod:
     backend: databricks

@@ -2,6 +2,8 @@
 
 Run locally (dev, DuckDB):   .venv/bin/streamlit run streamlit_app.py
 Run against Databricks:      FUNDLENS_ENV=prod .venv/bin/streamlit run streamlit_app.py
+On Streamlit Community Cloud:  FUNDLENS_ENV=web (set in the app's secrets): DuckDB, on a data file
+                             that the app downloads (docs/cloud.md).
 As a Databricks App, app.yaml sets FUNDLENS_ENV=prod and the SQL warehouse; sign-in is the app's
 own service principal.
 
@@ -16,6 +18,7 @@ import io
 import json
 import sys
 import tempfile
+import threading
 import uuid
 import zipfile
 from decimal import Decimal
@@ -31,12 +34,18 @@ import streamlit.components.v1 as components  # noqa: E402
 st.set_page_config(page_title="FundLens", page_icon="🔍", layout="wide")
 
 from fundlens import app_views  # noqa: E402
-from fundlens.backend import backend_for  # noqa: E402
+from fundlens.backend import Backend, DuckDBBackend, backend_for  # noqa: E402
 from fundlens.cli import parse_config  # noqa: E402
 from fundlens.column_lineage import write_column_lineage  # noqa: E402
 from fundlens.engine import look_through, look_up_fund  # noqa: E402
+from fundlens.published import download  # noqa: E402
 from fundlens.report import write_reports  # noqa: E402
-from fundlens.resolve import PortfolioError, parse_portfolio, parse_typed_portfolio  # noqa: E402
+from fundlens.resolve import (  # noqa: E402
+    PortfolioError,
+    Position,
+    parse_portfolio,
+    parse_typed_portfolio,
+)
 
 DEMO = ROOT / "portfolios" / "demo.csv"
 TABS = [  # (tab title, report file)
@@ -50,13 +59,28 @@ LINEAGE = "lineage_columns.html"  # linked from the reports' footer, not a tab
 STATUS = {"ok": "looked through", "unknown_ticker": "ticker not found", "no_filing": "no filing"}
 
 config = parse_config([])  # environment from FUNDLENS_ENV, as for the command line
-backend = backend_for(config)
+DOWNLOADS = Path(tempfile.gettempdir()) / "fundlens"  # writable on every host
+
+
+@st.cache_resource(ttl="6h", show_spinner="Loading the fund data...")
+def backend() -> Backend:
+    """Where the queries run. The hosted app looks for a newer data file every 6 hours."""
+    if config.data_url:
+        return DuckDBBackend(download(config.data_url, DOWNLOADS))
+    return backend_for(config)
+
+
+@st.cache_resource
+def one_at_a_time() -> threading.Lock:
+    """One lock for all visitors: a look-through of large funds needs a lot of memory for a moment,
+    so on the hosted app's small machine they queue instead of running side by side."""
+    return threading.Lock()
 
 
 @st.cache_data(ttl=600, show_spinner=False)
 def built_quarters() -> list[str]:
     """Quarters with a built gold layer, newest first (cached for 10 minutes)."""
-    with backend.session() as session:
+    with backend().session() as session:
         rows = session.query("select distinct dataset_quarter from gold.latest_filing")
     return sorted((r[0] for r in rows), reverse=True)
 
@@ -92,7 +116,11 @@ def as_csv(df: pd.DataFrame) -> str:
 @st.cache_data(ttl=3600, show_spinner=False)
 def lineage_page(quarter: str) -> str:
     """The column lineage page for a quarter; the same for every portfolio, so built once."""
-    with tempfile.TemporaryDirectory() as folder, backend.session(read_only=True) as session:
+    if config.data_url:  # the data file has no bronze or silver to trace, but brings the page
+        with backend().session(read_only=True) as session:
+            sql = "select html from app.lineage_page where dataset_quarter = $quarter"
+            return session.query(sql, {"quarter": quarter})[0][0]
+    with tempfile.TemporaryDirectory() as folder, backend().session(read_only=True) as session:
         run_config = dataclasses.replace(config, quarter=quarter)  # a copy with one field changed
         path = write_column_lineage(run_config, Path(folder) / LINEAGE, session)
         return path.read_text(encoding="utf-8")
@@ -100,7 +128,17 @@ def lineage_page(quarter: str) -> str:
 
 def run(text: str, quarter: str) -> dict:
     positions = parse_portfolio(text, "your portfolio")
-    with backend.session(read_only=True) as session:
+    if config.max_funds and len(positions) > config.max_funds:
+        raise PortfolioError(
+            f"This free app looks through at most {config.max_funds} funds at a time; "
+            f"your portfolio has {len(positions)}."
+        )
+    with one_at_a_time():
+        return look_through_and_report(text, positions, quarter)
+
+
+def look_through_and_report(text: str, positions: list[Position], quarter: str) -> dict:
+    with backend().session(read_only=True) as session:
         result = look_through(session, positions, quarter)
     with tempfile.TemporaryDirectory() as folder:
         out = Path(folder)
@@ -234,10 +272,10 @@ def zipped(pages: dict[str, str], csv_text: str) -> bytes:
     return buffer.getvalue()
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@st.cache_data(ttl=3600, max_entries=20, show_spinner=False)
 def fund(ticker: str, quarter: str) -> tuple:
     """A fund outside the portfolio, for a scenario; cached, so trying other amounts is quick."""
-    with backend.session(read_only=True) as session:
+    with one_at_a_time(), backend().session(read_only=True) as session:
         return look_up_fund(session, ticker, quarter)
 
 
@@ -260,7 +298,10 @@ VIEWS = {  # name in the switch -> what it shows
     "Concentration limits": lambda done: app_views.limits_view(done["result"]),
     "Stress test": lambda done: app_views.price_view(done["result"]),
     "What-if": lambda done: app_views.scenario_view(
-        done["result"], done["id"], lambda ticker: fund(ticker, done["quarter"])
+        done["result"],
+        done["id"],
+        lambda ticker: fund(ticker, done["quarter"]),
+        config.max_funds,
     ),
 }
 QUESTIONS = {  # the line above a view: what it answers

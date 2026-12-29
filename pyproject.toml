@@ -24,7 +24,7 @@ dev = [
 ]
 # Only for --env prod: the SQL warehouse connector and the SDK (sign-in, reading volume files).
 databricks = [
-    "databricks-sql-connector>=4,<5",
+    "databricks-sql-connector[pyarrow]>=4,<5",  # pyarrow: fundlens export
     "databricks-sdk>=0.40",
 ]
 # The web app (streamlit_app.py). The Databricks App installs requirements.txt instead.

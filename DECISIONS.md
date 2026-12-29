@@ -353,3 +353,20 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
   `docs/data_profile.md` were cut to match by hand. The tests use made-up codes. The data quality
   screenshot, no longer used by the README, is deleted.
 - **Not done:** the Git history still holds the few codes that were committed earlier.
+
+## 26. A public app on Streamlit Community Cloud (2026-12-30)
+- **Why:** the Databricks app opens for workspace members only and stops after 24 hours. Databricks
+  keeps the pipeline; the public app reads a file and needs no Databricks.
+- **One file in a GitHub release.** `fundlens export` writes the newest quarter as one DuckDB file.
+  A release has no 100 MB limit, unlike the repository, and replacing it leaves no old data in the
+  Git history. The release has a fixed name, so the app's address for it never changes.
+- **No CUSIPs in the file, since it is public.** `CUSIP6:<prefix>` becomes `CUSIP6:#<number>`,
+  numbered by company name. CUSIPs and ISINs that funds typed into company names are recognised by
+  their check digit and replaced. Holdings other than equity are only published as totals. The
+  export reads the file back and refuses to finish if a code is left.
+- **Same results.** A test compares the file with the full database: amounts, funds, buckets and
+  overlaps are equal. Only companies with exactly equal amounts may be listed in another order.
+- **Memory is the limit** on the free host, and most of it is Python, not DuckDB. Hence at most 10
+  funds, one look-through at a time, and short-lived results of closed tabs. Measured under a cap of
+  690 MB, the host's stated minimum: two visitors with the 10 broadest funds each peak at about
+  640 MB, ten visitors with the demo portfolio at about 440 MB. Two with 20 such funds crashed it.

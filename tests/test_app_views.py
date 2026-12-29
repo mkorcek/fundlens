@@ -167,3 +167,10 @@ def test_company_labels_tell_same_names_apart_without_cusips() -> None:
         "CUSIP6:123ABC": "Twin (no LEI (CUSIP match))",
         "CUSIP6:456DEF": "Twin (no LEI (CUSIP match)) #2",
     }
+
+
+def test_scenario_limit_on_the_number_of_funds() -> None:
+    rows = pd.DataFrame({"ticker": ["AAA", "BBB", "CCC"], "now": 0.0, "scenario": [1.0, 2.0, 0.0]})
+    assert len(scenario_amounts(rows, max_funds=2)) == 3  # a fund at 0 does not count
+    with pytest.raises(ValueError, match="at most 1 funds"):
+        scenario_amounts(rows, max_funds=1)

@@ -44,12 +44,17 @@ class Session(Protocol):
 
     def execute(self, sql: str, params: Mapping[str, Any] | None = None) -> None: ...
 
+    def arrow_batches(self, sql: str, params: Mapping[str, Any] | None = None) -> Iterator[Any]: ...
+
     def temp_table(
         self, name: str, columns: Sequence[tuple[str, str]], rows: Sequence[Sequence[Any]]
     ) -> None: ...
 
 
 # --- DuckDB ---------------------------------------------------------------------------------
+
+
+BATCH_ROWS = 250_000
 
 
 class DuckDBSession:
@@ -63,6 +68,10 @@ class DuckDBSession:
 
     def execute(self, sql: str, params: Mapping[str, Any] | None = None) -> None:
         self.con.execute(sql, dict(params or {}))
+
+    def arrow_batches(self, sql: str, params: Mapping[str, Any] | None = None) -> Iterator[Any]:
+        """A large result in pieces, as Arrow tables (needs pyarrow), not all in memory at once."""
+        yield from self.con.execute(sql, dict(params or {})).to_arrow_reader(BATCH_ROWS)
 
     def temp_table(
         self, name: str, columns: Sequence[tuple[str, str]], rows: Sequence[Sequence[Any]]
@@ -139,6 +148,12 @@ class DatabricksSession:
 
     def execute(self, sql: str, params: Mapping[str, Any] | None = None) -> None:
         self.native(translate(sql, self.catalog), params)
+
+    def arrow_batches(self, sql: str, params: Mapping[str, Any] | None = None) -> Iterator[Any]:
+        with self.con.cursor() as cursor:
+            cursor.execute(translate(sql, self.catalog), dict(params or {}) or None)
+            while (batch := cursor.fetchmany_arrow(BATCH_ROWS)).num_rows:
+                yield batch
 
     def temp_table(
         self, name: str, columns: Sequence[tuple[str, str]], rows: Sequence[Sequence[Any]]

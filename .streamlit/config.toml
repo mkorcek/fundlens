@@ -12,6 +12,10 @@ backgroundColor = "#10151d"
 secondaryBackgroundColor = "#1a212c"
 textColor = "#e6eaf0"
 
+[server]
+maxUploadSize = 1  # MB; a portfolio CSV is tiny, and an upload is held in memory
+disconnectedSessionTTL = 30  # seconds a closed tab's results stay in memory (default 120)
+
 [browser]
 gatherUsageStats = false
 
