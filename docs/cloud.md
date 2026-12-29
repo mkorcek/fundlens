@@ -40,7 +40,7 @@ flowchart LR
 - **The app** (`streamlit_app.py`) reads gold through the warehouse. Its own service principal may
   only read the catalog, and only workspace users can open it.
 
-- **The public app** is the same `streamlit_app.py` on Streamlit Community Cloud, with
+- **[The public app](https://fundlens-app.streamlit.app/)** is the same `streamlit_app.py` on Streamlit Community Cloud, with
   `FUNDLENS_ENV=web`. It does not touch Databricks: after each load, `publish-data.yml` runs
   `fundlens export` and attaches one DuckDB file (about 56 MB) to the public release `app-data`.
   The app downloads it at start and looks for a newer one every 6 hours. The file holds the newest

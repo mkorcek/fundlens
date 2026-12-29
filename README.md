@@ -8,6 +8,9 @@ companies inside them, 8.2% of the money sits in one company, NVIDIA, and 30.6% 
 FundLens shows this for any portfolio of US funds and ETFs, using the holdings every fund reports
 to the SEC each quarter (Form N-PORT).
 
+**[Try the app](https://fundlens-app.streamlit.app/)**. It opens with a demo portfolio; if it is asleep, wake it with one
+click.
+
 ![Exposure report for the demo portfolio](docs/images/exposure.png)
 
 ## What it answers
@@ -54,7 +57,8 @@ Needs Python 3.11+.
 ### Cloud
 
 Each quarter a GitHub Action downloads the SEC files and starts a Databricks job that rebuilds the
-tables. Setup, cost and limits: [docs/cloud.md](docs/cloud.md).
+tables. The [public app](https://fundlens-app.streamlit.app/) reads a small file exported from them, so visitors
+need no Databricks access. Setup, cost and limits: [docs/cloud.md](docs/cloud.md).
 
 ## How it works
 
