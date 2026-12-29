@@ -181,7 +181,7 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
   VOO/VTI under the CUSIP prefix), which is the visible cost of the 90 % rule.
 
 ## 13. README and lineage diagram (2026-12-07, Phase 6)
-- **README written for a CTO:** the problem first, then the reports (screenshots in
+- **README written for a first-time reader:** the problem first, then the reports (screenshots in
   `docs/images/`, taken with headless Chromium from the real 2026q3 run), how it works, how to run
   it, design decisions, golden-value testing, limitations and next steps.
 - **The Mermaid lineage diagram is generated** by `fundlens lineage --mermaid` from the same graph
@@ -298,7 +298,7 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
 - **Limits count from "more than"**: exactly 5 % is within a 5 % limit. All percentages are of the
   whole portfolio, funds that could not be looked through included, as on the Exposure page.
 - **One company moves at a time.** A price change leaves every other company where it is.
-- **No limit per country for now** (Martin): the funds he holds are almost only US companies. The
+- **No limit per country for now** (Martin): the funds looked at so far hold almost only US companies. The
   country is in silver but not in gold, so it can be added later without redoing this.
 
 ## 22. The what-if views in the app (2026-12-28)

@@ -2,7 +2,7 @@
 
 ## What this is
 A pet project by Martin, a data engineer with a C#/.NET background, now working in Python. It is a
-portfolio piece to show CTOs, so code quality, clear data lineage and honest data-quality reporting
+portfolio piece, so code quality, clear data lineage and honest data-quality reporting
 matter as much as the result.
 
 The product: a private investor enters the US funds/ETFs they hold and how much they hold in each,

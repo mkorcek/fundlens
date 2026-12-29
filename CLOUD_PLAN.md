@@ -186,7 +186,7 @@ Download button; (5) a list of earlier runs read from the reports volume.
 
 ## 5. GitHub repository
 - **Repository:** `fundlens` on GitHub, created private and made public once reviewed (it is a
-  portfolio piece for CTOs). Commits use the GitHub noreply address, never a personal email.
+  portfolio piece). Commits use the GitHub noreply address, never a personal email.
 - **History:** the local development history is published as one clean first commit; new work
   after that goes through feature branches and pull requests.
 - **Pre-push check:** nothing under `data/`, `reports/`, `scratch/`, no `fundlens.local.*`, no
@@ -262,7 +262,7 @@ locally" and "input is a CSV").
 - **Decimal precision** differs between engines; the golden checks are there to catch it.
 - **Cost** on a paid workspace: the warehouse auto-stops; a quarterly load plus occasional app use
   should be a few dollars a month. To be measured in phase 9.
-- **Who can see the app:** only users of the workspace. Sharing it with a CTO means adding them as
+- **Who can see the app:** only users of the workspace. Sharing it with someone else means adding them as
   a workspace user, or sending the downloaded HTML (which needs no server).
 
 ## 10. Decisions as first proposed (2026-12-15; outcomes in "Agreed" above)
