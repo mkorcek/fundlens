@@ -332,3 +332,12 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
 - **The app's own identity can only read** the `fundlens` catalog.
 - **Tickers may only have letters, digits, dots and hyphens**, now also from the table, a CSV and
   the What-if table, as in the typed list. It is a second guard in front of the escaping.
+
+## 24. A shorter README (2026-12-29)
+- **README cut from about 230 to 80 lines** (Martin): the problem, one screenshot, then a local and
+  a cloud section. The local steps end in the app, which runs on DuckDB without the Databricks
+  libraries. The cloud diagram, setup, cost and limits moved to `docs/cloud.md`.
+- **The command line loads data and writes the reports.** Concentration limits, stress test and
+  what-if are in the app only.
+- **No app link yet:** the Databricks app opens for workspace members only. The link follows once
+  the public hosting is chosen.
