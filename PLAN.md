@@ -113,7 +113,7 @@ Stack: Python 3.11+, duckdb, jinja2, pytest, ruff. Environment managed with `uv`
   numbers match the golden values, and Martin has looked at them and given feedback.
 
 ### Phase 6: README and polish
-- README written for a CTO: the problem (why before how), a screenshot of each report, a data lineage
+- README written for a first-time reader: the problem (why before how), a screenshot of each report, a data lineage
   diagram (Mermaid), how to run it, design decisions, known limitations (US funds only, quarterly lag
   and differing as-of dates, derivatives excluded from exposure, no fund-of-funds look-through yet),
   and next steps.
