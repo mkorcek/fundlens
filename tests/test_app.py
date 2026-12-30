@@ -25,6 +25,8 @@ def test_a_portfolio_with_a_name_and_an_unknown_fund(
     app = AppTest.from_file(str(APP), default_timeout=30).run()
     assert not app.exception
 
+    assert len(app.session_state["portfolio"]) == 5  # the demo's four funds and an empty row
+
     app.text_area[0].set_value("aaa 1000\nFund B, 3,000\nMy own fund, 1000")
     next(b for b in app.button if b.label == "Use this list").click().run()
     run = next(b for b in app.button if b.label == "Run")

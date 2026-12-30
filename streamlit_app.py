@@ -57,7 +57,6 @@ TABS = [  # (tab title, report file)
     ("Overlap", "overlap.html"),
     ("Data quality", "data_quality.html"),
 ]
-MIN_ROWS = 10  # of the portfolio table
 ISINS_AT_ONCE = 20  # looked up for one visitor in one go
 MAX_ISINS_KEPT = 5000
 ISIN_PAUSE_SECONDS = 60  # after a failed look-up, so that not every click waits for it again
@@ -128,16 +127,22 @@ def frame(text: str, name: str) -> pd.DataFrame:
 
 
 def frame_from(positions: list[Position]) -> pd.DataFrame:
-    """The table's rows, with empty ones to type in. The number of rows stays the same while the
-    user types: only then does Streamlit keep the table, and the cursor, when "Found as" changes."""
-    rows = max(config.max_funds or 0, MIN_ROWS, len(positions) + (0 if config.max_funds else 5))
-    empty = [None] * (rows - len(positions))
-    return pd.DataFrame(
-        {
-            "fund": pd.Series([p.ticker for p in positions] + empty, dtype="string"),
-            "amount_usd": pd.Series([float(p.amount_usd) for p in positions] + empty, dtype=float),
-        }
+    return with_empty_row(
+        pd.DataFrame(
+            {
+                "fund": pd.Series([p.ticker for p in positions], dtype="string"),
+                "amount_usd": pd.Series([float(p.amount_usd) for p in positions], dtype=float),
+            }
+        )
     )
+
+
+def with_empty_row(df: pd.DataFrame) -> pd.DataFrame:
+    """The rows with something in them, and one empty row for the next fund, up to the maximum."""
+    filled = df[df["fund"].fillna("").str.strip().ne("") | df["amount_usd"].notna()]
+    if config.max_funds and len(filled) >= config.max_funds:
+        return filled.reset_index(drop=True)
+    return filled.reindex([*filled.index, -1]).reset_index(drop=True)  # -1: no such row, so empty
 
 
 def set_portfolio(df: pd.DataFrame) -> None:
@@ -198,6 +203,12 @@ def filled_rows(df: pd.DataFrame) -> list[tuple[str, Decimal | None]]:
 def portfolio_table(quarter: str) -> pd.DataFrame:
     """The editable table; returns its rows, including the state of each match."""
     df = as_edited()
+    # Another number of rows makes Streamlit start a new table, and the cursor is lost. So a new
+    # empty row only comes once the last one has both its fund and its amount.
+    tidy = with_empty_row(df)
+    if len(tidy) < len(df) or (len(tidy) > len(df) and df.iloc[-1].notna().all()):
+        set_portfolio(tidy)
+        df = tidy
     entries = ["" if pd.isna(f) else str(f) for f in df["fund"]]
     funds, state = fund_list(quarter), st.session_state
     known = securities(fund_input.isins_in(entries, funds))

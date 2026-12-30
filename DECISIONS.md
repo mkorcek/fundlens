@@ -394,5 +394,6 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
   The app sends the ISIN only, and remembers the answer until it restarts.
 - **A fund we do not have stays in the portfolio** as "not in FundLens yet": the rest is looked
   through, and its amount counts in the total.
-- **The table has a fixed number of rows.** Only then does Streamlit keep the typed values and the
-  cursor when "Found as" changes. To remove a fund, clear its row.
+- **The table shows the funds and one empty row** (Martin). While a row is being typed the number of
+  rows is fixed: only then does Streamlit keep the values and the cursor when "Found as" changes. A
+  finished row brings the next empty one, and a cleared row disappears.
