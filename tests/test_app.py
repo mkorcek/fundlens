@@ -27,6 +27,7 @@ def test_a_portfolio_with_a_name_and_an_unknown_fund(
 
     assert len(app.session_state["portfolio"]) == 5  # the demo's four funds and an empty row
 
+    next(b for b in app.button if b.label == "Help and other options").click().run()
     app.text_area[0].set_value("aaa 1000\nFund B, 3,000\nMy own fund, 1000")
     next(b for b in app.button if b.label == "Use this list").click().run()
     run = next(b for b in app.button if b.label == "Run")

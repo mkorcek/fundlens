@@ -61,6 +61,17 @@ ISINS_AT_ONCE = 20  # looked up for one visitor in one go
 MAX_ISINS_KEPT = 5000
 ISIN_PAUSE_SECONDS = 60  # after a failed look-up, so that not every click waits for it again
 REPORT_FILES = [name for _, name in TABS]
+TYPE_HELP = """
+| You can type | Example |
+|---|---|
+| A **ticker**, the quickest | VOO |
+| An **ISIN** | US0000000002 |
+| The fund's **name** | Vanguard Total Stock Market |
+
+- **Found as** shows which fund it is. After a name, answer **Yes** or **No**.
+- **To remove a fund**, clear its row.
+- **An ISIN is looked up** at [OpenFIGI](https://www.openfigi.com). Your amounts are not sent.
+"""
 LINEAGE = "lineage_columns.html"  # linked from the reports' footer, not a tab
 STATUS = {"ok": "looked through", "unknown_ticker": "not in FundLens yet", "no_filing": "no filing"}
 
@@ -233,7 +244,12 @@ def portfolio_table(quarter: str) -> pd.DataFrame:
         placeholder="",
         disabled=["found"],
         column_config={
-            "fund": st.column_config.TextColumn("Fund", max_chars=MAX_ENTRY, width=150),
+            "fund": st.column_config.TextColumn(
+                "Fund",
+                max_chars=MAX_ENTRY,
+                width=250,
+                help="Ticker, ISIN or name",
+            ),
             "amount_usd": st.column_config.NumberColumn(
                 "Amount (USD)", min_value=0.01, format="accounting", width=130
             ),
@@ -467,6 +483,52 @@ def results(done: dict) -> None:
     VIEWS[view](done)
 
 
+@st.dialog("Help and other options", width="medium")
+def help_window(table: pd.DataFrame) -> None:
+    """A window over the page: what can be typed, and every other way to fill the table."""
+    st.markdown(TYPE_HELP)
+    st.markdown("**Fill the table another way**")
+    # A form sends the text box's current value with the button, so one click is enough
+    # (outside a form the value only arrives when the box loses focus).
+    with st.form("typed", border=False):
+        typed = st.text_area(
+            "Paste a list, one fund per line: fund, amount in USD",
+            placeholder="VOO,10000\nQQQ,5000\nVanguard Total Stock Market,2000",
+            height=110,
+            help="A fund is a ticker, an ISIN or a name. After a ticker or ISIN, a space or tab "
+            "works too, and so do $ and thousands separators: VOO 10,000 or VOO,$10000.",
+        )
+        use_list = st.form_submit_button("Use this list", width="stretch")
+    if use_list and typed.strip():
+        try:
+            set_portfolio(frame_from(parse_typed_portfolio(typed, "The list")))
+            st.rerun()
+        except PortfolioError as error:
+            st.error(str(error))
+    uploaded = st.file_uploader("Or upload a CSV: ticker,amount_usd", type=["csv"])
+    if uploaded is not None and st.session_state.get("uploaded") != uploaded.file_id:
+        st.session_state.uploaded = uploaded.file_id  # load each upload once, then let it be edited
+        try:
+            set_portfolio(frame(uploaded.getvalue().decode("utf-8-sig"), uploaded.name))
+            st.rerun()
+        except (PortfolioError, UnicodeDecodeError) as error:
+            st.error(f"Could not read {uploaded.name}: {error}")
+    demo, clear, save = st.columns(3)
+    if demo.button("Demo portfolio", width="stretch"):
+        set_portfolio(frame(DEMO.read_text(encoding="utf-8"), DEMO.name))
+        st.rerun()
+    if clear.button("Clear the table", width="stretch"):
+        set_portfolio(frame_from([]))
+        st.rerun()
+    save.download_button(
+        "Download as CSV",
+        fund_input.as_csv(filled_rows(table)),
+        file_name="portfolio.csv",
+        mime="text/csv",
+        width="stretch",
+    )
+
+
 # --- page -------------------------------------------------------------------------------------
 
 st.title("FundLens")
@@ -487,62 +549,19 @@ if "portfolio" not in st.session_state:
     st.session_state.rejected = {}  # the suggestions answered with No: entry -> tickers
     set_portfolio(frame(DEMO.read_text(encoding="utf-8"), DEMO.name))
 
-left, right = st.columns([2, 1], gap="large")
-with left:
-    st.subheader("1. Your portfolio")
-    # The select box further down decides the quarter; before it is drawn, it is the newest one.
-    table = portfolio_table(st.session_state.get("quarter", quarters[0]))
-    st.caption(
-        "A ticker is the quickest. No ticker? Use the ISIN or the fund's name. An ISIN is "
-        "looked up at [OpenFIGI](https://www.openfigi.com); your amounts are not sent."
+st.subheader("1. Your portfolio")
+# The select box below the table decides the quarter; before it is drawn, it is the newest one.
+quarter = st.session_state.get("quarter", quarters[0])
+table = portfolio_table(quarter)
+with st.container(horizontal=True, horizontal_alignment="right"):
+    if st.button("Help and other options", icon=":material/help:"):
+        help_window(table)
+    run_clicked = st.button("Run", type="primary", width=140)
+if len(quarters) > 1:  # the public app has one quarter, so there is nothing to choose
+    st.columns([1, 3])[0].selectbox(
+        "Holdings data set", quarters, key="quarter", help="SEC N-PORT quarter"
     )
-with right:
-    st.subheader("Start from")
-    uploaded = st.file_uploader("A CSV with the columns ticker,amount_usd", type=["csv"])
-    if uploaded is not None and st.session_state.get("uploaded") != uploaded.file_id:
-        st.session_state.uploaded = uploaded.file_id  # load each upload once, then let it be edited
-        try:
-            set_portfolio(frame(uploaded.getvalue().decode("utf-8-sig"), uploaded.name))
-            st.rerun()
-        except (PortfolioError, UnicodeDecodeError) as error:
-            st.error(f"Could not read {uploaded.name}: {error}")
-    # A form sends the text box's current value with the button, so one click is enough
-    # (outside a form the value only arrives when the box loses focus).
-    with st.form("typed", border=False):
-        typed = st.text_area(
-            "Or type a small portfolio, one per line: fund,amount in USD",
-            placeholder="VOO,10000\nQQQ,5000\nVanguard Total Stock Market,2000",
-            height=120,
-            help="A fund is a ticker, an ISIN or a name. After a ticker or ISIN, a space or tab "
-            "works too, and so do $ and thousands separators: VOO 10,000 or VOO,$10000.",
-        )
-        use_list = st.form_submit_button("Use this list", use_container_width=True)
-    if use_list and typed.strip():
-        try:
-            set_portfolio(frame_from(parse_typed_portfolio(typed, "The list")))
-            st.rerun()
-        except PortfolioError as error:
-            st.error(str(error))
-    b1, b2 = st.columns(2)
-    if b1.button("Demo portfolio", use_container_width=True):
-        set_portfolio(frame(DEMO.read_text(encoding="utf-8"), DEMO.name))
-        st.rerun()
-    if b2.button("Empty table", use_container_width=True):
-        set_portfolio(frame_from([]))
-        st.rerun()
-    st.download_button(
-        "Download this portfolio as CSV",
-        fund_input.as_csv(filled_rows(table)),
-        file_name="portfolio.csv",
-        mime="text/csv",
-        use_container_width=True,
-    )
-
-st.subheader("2. Look through")
-q_col, run_col, _ = st.columns([1, 1, 3])
-quarter = q_col.selectbox("Holdings data set", quarters, key="quarter", help="SEC N-PORT quarter")
-run_col.write("")  # lines the button up with the select box
-if run_col.button("Run", type="primary", use_container_width=True):
+if run_clicked:
     try:
         with st.spinner("Looking through your funds..."):
             filled = table[table["match"].notna() | table["amount_usd"].notna()]
@@ -556,7 +575,7 @@ if run_col.button("Run", type="primary", use_container_width=True):
 if done := st.session_state.get("run"):
     result = done["result"]
     looked = [p for p in result.positions if p.status == "ok"]
-    st.subheader("3. Results")
+    st.subheader("2. Results")
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Portfolio", usd(result.total_usd))
     m2.metric("Funds looked through", f"{len(looked)} of {len(result.positions)}")

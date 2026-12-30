@@ -397,3 +397,7 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
 - **The table shows the funds and one empty row** (Martin). While a row is being typed the number of
   rows is fixed: only then does Streamlit keep the values and the cursor when "Found as" changes. A
   finished row brings the next empty one, and a cleared row disappears.
+- **The page shows the table and Run** (Martin: all options at once was messy). Pasting, uploading,
+  the demo, clearing and downloading are in one window, together with the help. The quarter is only
+  a choice when there is more than one. The Yes and No columns stay visible: showing them only for
+  a question made Streamlit drop what was just typed.
