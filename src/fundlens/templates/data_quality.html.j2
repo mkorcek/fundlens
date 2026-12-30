@@ -23,7 +23,7 @@
 
 <h2>Funds</h2>
 <div class="table-wrap"><table class="compact">
-  <tr><th>Fund</th><th>As of</th><th>Filing</th><th class="n">Net assets</th>
+  <tr><th>Fund</th><th>As of</th><th>Filing</th><th class="n">Net assets (USD)</th>
     <th class="n">Rows</th><th class="n">Sum of weights</th><th class="n">Equity</th><th class="n">Cash</th>
     <th class="n">Deriv.</th><th class="n">Other</th><th class="n" title="Equity companies keyed by LEI / CUSIP-6 / name">Keyed by<br>LEI / CUSIP-6 / name</th></tr>
   {% for f in r.funds %}
@@ -32,7 +32,7 @@
     <td><span class="dot" style="background: {{ fund_colour[f.ticker] }}"></span><b>{{ f.ticker }}</b> <span class="key">{{ filing.series_id }}</span><br>{{ filing.series_name }}</td>
     <td style="white-space: nowrap">{{ filing.report_date.strftime('%d %b %Y') }}</td>
     <td style="white-space: nowrap">{{ filing.sub_type }}<br><a class="key" href="{{ filing.cik | edgar_url(filing.accession_number) }}">{{ filing.accession_number }}</a></td>
-    <td class="n">{{ filing.net_assets | usd(false) }}</td>
+    <td class="n">{{ filing.net_assets | amount(false) }}</td>
     <td class="n">{{ '{:,}'.format(f.holding_rows) }}</td>
     <td class="n">{{ f.percentage_sum | pct }}</td>
     {% for b in ('equity', 'cash', 'derivative', 'other') %}<td class="n">{{ f.bucket_pct[b] | pct }}</td>{% endfor %}
@@ -53,10 +53,10 @@
   safely. They are keyed on the CUSIP prefix instead. If another of your funds reports the same
   company with an LEI, it shows up twice in the exposure report.</p>
 <div class="table-wrap"><table>
-  <tr><th>Company</th><th class="n">LEIs under the prefix</th><th class="n">Most common LEI's share</th><th class="n">Your exposure</th><th>Funds</th></tr>
+  <tr><th>Company</th><th class="n">LEIs under the prefix</th><th class="n">Most common LEI's share</th><th class="n">Your exposure (USD)</th><th>Funds</th></tr>
   {% for k in r.key_conflicts %}
   <tr><td>{{ k.issuer_name }}</td><td class="n">{{ k.lei_count }}</td>
-    <td class="n">{{ k.top_lei_share_pct | pct(0) }}</td><td class="n">{{ k.usd | usd }}</td><td>{{ k.funds }}</td></tr>
+    <td class="n">{{ k.top_lei_share_pct | pct(0) }}</td><td class="n">{{ k.usd | amount }}</td><td>{{ k.funds }}</td></tr>
   {% endfor %}
 </table></div>
 {% else %}

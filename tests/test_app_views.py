@@ -75,9 +75,10 @@ def test_price_view_starts_with_the_largest_company(two_funds: LookThrough) -> N
     app = open_page(price_page, two_funds)
     assert app.selectbox[0].value == "W"  # $1,800 through BBB
     assert metrics(app) == {
-        "Effect on your portfolio": "-$360.00 (-7.20%)",
-        "Portfolio after": "$4,640.00",
+        "Effect on your portfolio": "-360.00 USD",
+        "Portfolio after": "4,640.00 USD",
     }
+    assert app.metric[0].delta == "-7.20%"
 
 
 def test_price_view_follows_its_inputs(two_funds: LookThrough) -> None:
@@ -85,10 +86,10 @@ def test_price_view_follows_its_inputs(two_funds: LookThrough) -> None:
     app.selectbox[0].set_value("X")
     app.slider[0].set_value(10).run()
     assert not app.exception
-    assert metrics(app)["Effect on your portfolio"] == "+$110.00 (+2.20%)"
+    assert metrics(app)["Effect on your portfolio"] == "+110.00 USD"
     app.slider[0].set_value(0).run()
     assert not app.exception
-    assert metrics(app)["Effect on your portfolio"] == "$0.00 (0.00%)"
+    assert metrics(app)["Effect on your portfolio"] == "0.00 USD"
 
 
 def test_limits_view(two_funds: LookThrough) -> None:
@@ -121,11 +122,11 @@ def test_scenario_other_amounts_and_limit(two_funds: LookThrough) -> None:
     new = amounts(AAA=3000, BBB=1000, UNK=500, NOF=0)
     app = open_page(scenario_page, two_funds, amounts=new, limit_company=20.0)
     assert metrics(app) == {
-        "Scenario total": "$4,500",
+        "Scenario total": "4,500 USD",
         "Companies": "3",
         "Above your 20% limit": "1",
     }
-    assert [m.delta for m in app.metric] == ["-$500.00", "no change", "-1"]
+    assert [m.delta for m in app.metric] == ["-500.00 USD", "no change", "-1"]
     assert "Not looked through: UNK" in app.warning[0].value
 
 
