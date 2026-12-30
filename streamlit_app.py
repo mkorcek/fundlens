@@ -16,9 +16,11 @@ from __future__ import annotations
 import dataclasses
 import io
 import json
+import logging
 import sys
 import tempfile
 import threading
+import time
 import uuid
 import zipfile
 from decimal import Decimal
@@ -33,7 +35,7 @@ import streamlit.components.v1 as components  # noqa: E402
 
 st.set_page_config(page_title="FundLens", page_icon="🔍", layout="wide")
 
-from fundlens import app_views  # noqa: E402
+from fundlens import app_views, fund_input, openfigi  # noqa: E402
 from fundlens.backend import Backend, DuckDBBackend, backend_for  # noqa: E402
 from fundlens.cli import parse_config  # noqa: E402
 from fundlens.column_lineage import write_column_lineage  # noqa: E402
@@ -41,6 +43,7 @@ from fundlens.engine import look_through, look_up_fund  # noqa: E402
 from fundlens.published import download  # noqa: E402
 from fundlens.report import usd, write_reports  # noqa: E402
 from fundlens.resolve import (  # noqa: E402
+    MAX_ENTRY,
     PortfolioError,
     Position,
     parse_portfolio,
@@ -54,10 +57,15 @@ TABS = [  # (tab title, report file)
     ("Overlap", "overlap.html"),
     ("Data quality", "data_quality.html"),
 ]
+MIN_ROWS = 10  # of the portfolio table
+ISINS_AT_ONCE = 20  # looked up for one visitor in one go
+MAX_ISINS_KEPT = 5000
+ISIN_PAUSE_SECONDS = 60  # after a failed look-up, so that not every click waits for it again
 REPORT_FILES = [name for _, name in TABS]
 LINEAGE = "lineage_columns.html"  # linked from the reports' footer, not a tab
-STATUS = {"ok": "looked through", "unknown_ticker": "ticker not found", "no_filing": "no filing"}
+STATUS = {"ok": "looked through", "unknown_ticker": "not in FundLens yet", "no_filing": "no filing"}
 
+log = logging.getLogger("fundlens.app")
 config = parse_config([])  # environment from FUNDLENS_ENV, as for the command line
 DOWNLOADS = Path(tempfile.gettempdir()) / "fundlens"  # writable on every host
 
@@ -85,15 +93,49 @@ def built_quarters() -> list[str]:
     return sorted((r[0] for r in rows), reverse=True)
 
 
+@st.cache_resource(ttl="6h", max_entries=2, show_spinner=False)
+def fund_list(quarter: str) -> fund_input.FundList:
+    """The quarter's tickers and fund names; one copy for all visitors, as nothing changes it."""
+    with backend().session(read_only=True) as session:
+        return fund_input.load_funds(session, quarter)
+
+
+@st.cache_resource
+def looked_up() -> dict[str, openfigi.Security | None]:
+    """The ISINs looked up so far, shared by all visitors, so each is asked for only once."""
+    return {}
+
+
+def securities(isins: list[str]) -> dict[str, openfigi.Security | None]:
+    """What the ISINs are; one that could not be looked up is left out."""
+    known = looked_up()
+    new = [isin for isin in isins if isin not in known][:ISINS_AT_ONCE]
+    if new and time.monotonic() >= st.session_state.get("isin_pause_until", 0):
+        try:
+            with st.spinner("Looking up the ISIN..."):
+                answers = openfigi.look_up(new)
+            if len(known) > MAX_ISINS_KEPT:
+                known.clear()
+            known.update(answers)
+        except openfigi.LookupUnavailable as error:
+            log.warning("OpenFIGI: %s", error)
+            st.session_state.isin_pause_until = time.monotonic() + ISIN_PAUSE_SECONDS
+    return {isin: known[isin] for isin in isins if isin in known}
+
+
 def frame(text: str, name: str) -> pd.DataFrame:
-    return frame_from(parse_portfolio(text, name))
+    return frame_from(parse_portfolio(text, name, tickers_only=False))
 
 
-def frame_from(positions: list) -> pd.DataFrame:
+def frame_from(positions: list[Position]) -> pd.DataFrame:
+    """The table's rows, with empty ones to type in. The number of rows stays the same while the
+    user types: only then does Streamlit keep the table, and the cursor, when "Found as" changes."""
+    rows = max(config.max_funds or 0, MIN_ROWS, len(positions) + (0 if config.max_funds else 5))
+    empty = [None] * (rows - len(positions))
     return pd.DataFrame(
         {
-            "ticker": [p.ticker for p in positions],
-            "amount_usd": [float(p.amount_usd) for p in positions],
+            "fund": pd.Series([p.ticker for p in positions] + empty, dtype="string"),
+            "amount_usd": pd.Series([float(p.amount_usd) for p in positions] + empty, dtype=float),
         }
     )
 
@@ -103,14 +145,97 @@ def set_portfolio(df: pd.DataFrame) -> None:
     st.session_state.editor_version = st.session_state.get("editor_version", 0) + 1
 
 
-def as_csv(df: pd.DataFrame) -> str:
-    rows = df.dropna(how="all")
-    lines = ["ticker,amount_usd"]
-    for ticker, amount in zip(rows["ticker"], rows["amount_usd"], strict=True):
-        ticker = "" if pd.isna(ticker) else str(ticker)
-        amount = "" if pd.isna(amount) else str(Decimal(str(amount)))
-        lines.append(f"{ticker},{amount}")
-    return "\n".join(lines) + "\n"
+def editor_key() -> str:
+    return f"editor_{st.session_state.editor_version}"
+
+
+def as_edited() -> pd.DataFrame:
+    """The table as the user sees it: what it started from, plus the edits since."""
+    df = st.session_state.portfolio.copy()
+    edits = st.session_state.get(editor_key(), {}).get("edited_rows", {})
+    for row, changes in edits.items():
+        for column, value in changes.items():
+            if column in df.columns:
+                df.loc[int(row), column] = value
+    return df
+
+
+def fund_of(row: int) -> str:
+    fund = as_edited()["fund"].iloc[row]
+    return "" if pd.isna(fund) else fund_input.clean(str(fund))
+
+
+def find_fund(entry: str, quarter: str) -> fund_input.Match:
+    funds, state = fund_list(quarter), st.session_state
+    known = securities(fund_input.isins_in([entry], funds))
+    return fund_input.match(entry, funds, known, state.confirmed, state.rejected)
+
+
+def answer(quarter: str, yes: bool) -> None:
+    """A click on Yes or No in the table; Streamlit calls this before it runs the page again."""
+    click = st.session_state["yes_click" if yes else "no_click"]
+    entry = fund_of(click["row"])
+    found = find_fund(entry, quarter)
+    if found.state != "ask":
+        return
+    if yes:
+        st.session_state.confirmed[entry] = found.fund.ticker
+    else:
+        st.session_state.rejected.setdefault(entry, set()).add(found.fund.ticker)
+
+
+def filled_rows(df: pd.DataFrame) -> list[tuple[str, Decimal | None]]:
+    """The rows that have a fund or an amount."""
+    rows = []
+    for fund, amount in zip(df["fund"], df["amount_usd"], strict=True):
+        entry = "" if pd.isna(fund) else str(fund).strip()
+        value = None if pd.isna(amount) else Decimal(str(amount))
+        if entry or value is not None:
+            rows.append((entry, value))
+    return rows
+
+
+def portfolio_table(quarter: str) -> pd.DataFrame:
+    """The editable table; returns its rows, including the state of each match."""
+    df = as_edited()
+    entries = ["" if pd.isna(f) else str(f) for f in df["fund"]]
+    funds, state = fund_list(quarter), st.session_state
+    known = securities(fund_input.isins_in(entries, funds))
+    matches = [
+        fund_input.match(e, funds, known, state.confirmed, state.rejected) if e.strip() else None
+        for e in entries
+    ]
+    asks = [m is not None and m.state == "ask" for m in matches]
+    shown = st.session_state.portfolio.assign(
+        # A fixed column type: Streamlit starts a new table, without the edits, if a type changes.
+        found=pd.Series([m.text if m else "" for m in matches], dtype="string"),
+        yes=pd.Series(["Yes" if ask else None for ask in asks], dtype="string"),
+        no=pd.Series(["No" if ask else None for ask in asks], dtype="string"),
+    )
+    st.data_editor(
+        shown,
+        key=editor_key(),
+        num_rows="fixed",
+        hide_index=True,
+        width="stretch",
+        height="content",
+        placeholder="",
+        disabled=["found"],
+        column_config={
+            "fund": st.column_config.TextColumn("Fund", max_chars=MAX_ENTRY, width=150),
+            "amount_usd": st.column_config.NumberColumn(
+                "Amount (USD)", min_value=0.01, format="accounting", width=130
+            ),
+            "found": st.column_config.TextColumn("Found as", width=330),
+            "yes": st.column_config.ButtonColumn(
+                "", width=50, key="yes_click", on_click=answer, args=(quarter, True)
+            ),
+            "no": st.column_config.ButtonColumn(
+                "", width=50, key="no_click", on_click=answer, args=(quarter, False)
+            ),
+        },
+    )
+    return df.assign(match=matches)
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -338,26 +463,27 @@ st.caption(
     "Look through your US funds and ETFs to the companies you really own, from the funds' own "
     "SEC N-PORT filings."
 )
+try:
+    quarters = built_quarters()
+except Exception as error:  # no database, no gold layer, or no access: say so on the page
+    st.error(f"No data to look through ({config.env}): {error}")
+    st.stop()
+if not quarters:
+    st.error(f"No data to look through ({config.env}): no quarter has been built yet.")
+    st.stop()
 if "portfolio" not in st.session_state:
+    st.session_state.confirmed = {}  # the entries answered with Yes: entry -> ticker
+    st.session_state.rejected = {}  # the suggestions answered with No: entry -> tickers
     set_portfolio(frame(DEMO.read_text(encoding="utf-8"), DEMO.name))
 
-left, right = st.columns([3, 2], gap="large")
+left, right = st.columns([2, 1], gap="large")
 with left:
     st.subheader("1. Your portfolio")
-    st.write(
-        "Type a ticker and an amount in USD per row, paste a list, or start from a CSV or the demo."
-    )
-    edited = st.data_editor(
-        st.session_state.portfolio,
-        key=f"editor_{st.session_state.editor_version}",
-        num_rows="dynamic",
-        use_container_width=True,
-        column_config={
-            "ticker": st.column_config.TextColumn("Ticker", required=True, max_chars=10),
-            "amount_usd": st.column_config.NumberColumn(
-                "Amount (USD)", required=True, min_value=0.01, format="accounting"
-            ),
-        },
+    # The select box further down decides the quarter; before it is drawn, it is the newest one.
+    table = portfolio_table(st.session_state.get("quarter", quarters[0]))
+    st.caption(
+        "A ticker is the quickest. No ticker? Use the ISIN or the fund's name. An ISIN is "
+        "looked up at [OpenFIGI](https://www.openfigi.com); your amounts are not sent."
     )
 with right:
     st.subheader("Start from")
@@ -373,11 +499,11 @@ with right:
     # (outside a form the value only arrives when the box loses focus).
     with st.form("typed", border=False):
         typed = st.text_area(
-            "Or type a small portfolio, one fund per line: ticker,amount in USD",
-            placeholder="VOO,10000\nQQQ,5000\nVTI,2000",
+            "Or type a small portfolio, one per line: fund,amount in USD",
+            placeholder="VOO,10000\nQQQ,5000\nVanguard Total Stock Market,2000",
             height=120,
-            help="A space or tab instead of the comma works too, and so do $ and thousands "
-            "separators: VOO 10,000 or VOO,$10000.",
+            help="A fund is a ticker, an ISIN or a name. After a ticker or ISIN, a space or tab "
+            "works too, and so do $ and thousands separators: VOO 10,000 or VOO,$10000.",
         )
         use_list = st.form_submit_button("Use this list", use_container_width=True)
     if use_list and typed.strip():
@@ -391,31 +517,28 @@ with right:
         set_portfolio(frame(DEMO.read_text(encoding="utf-8"), DEMO.name))
         st.rerun()
     if b2.button("Empty table", use_container_width=True):
-        set_portfolio(
-            pd.DataFrame({"ticker": pd.Series(dtype=str), "amount_usd": pd.Series(dtype=float)})
-        )
+        set_portfolio(frame_from([]))
         st.rerun()
     st.download_button(
         "Download this portfolio as CSV",
-        as_csv(edited),
+        fund_input.as_csv(filled_rows(table)),
         file_name="portfolio.csv",
         mime="text/csv",
         use_container_width=True,
     )
 
 st.subheader("2. Look through")
-try:
-    quarters = built_quarters()
-except Exception as error:  # no database, no gold layer, or no access: say so on the page
-    st.error(f"No data to look through ({config.env}): {error}")
-    st.stop()
 q_col, run_col, _ = st.columns([1, 1, 3])
-quarter = q_col.selectbox("Holdings data set", quarters, help="SEC N-PORT quarter")
+quarter = q_col.selectbox("Holdings data set", quarters, key="quarter", help="SEC N-PORT quarter")
 run_col.write("")  # lines the button up with the select box
 if run_col.button("Run", type="primary", use_container_width=True):
     try:
         with st.spinner("Looking through your funds..."):
-            st.session_state.run = run(as_csv(edited), quarter)
+            filled = table[table["match"].notna() | table["amount_usd"].notna()]
+            text = fund_input.as_ticker_csv(
+                filled_rows(filled), list(filled["match"]), fund_list(quarter)
+            )
+            st.session_state.run = run(text, quarter)
     except PortfolioError as error:
         st.error(str(error))
 

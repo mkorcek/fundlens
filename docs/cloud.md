@@ -45,6 +45,9 @@ flowchart LR
   `fundlens export` and attaches one DuckDB file (about 56 MB) to the public release `app-data`.
   The app downloads it at start and looks for a newer one every 6 hours. The file holds the newest
   quarter only, and no CUSIPs or ISINs.
+- **ISINs** that a visitor types are looked up at [OpenFIGI](https://www.openfigi.com/api/documentation),
+  a free public service (25 requests a minute without a key). Only the ISIN is sent. If it does not
+  answer, tickers and names still work.
 
 ## Cost and limits
 

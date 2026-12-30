@@ -41,7 +41,7 @@
   {% endfor %}
   {% for p in r.positions if p.status != 'ok' %}
   <tr><td><b>{{ p.ticker }}</b> <span class="key">{{ p.series_id or '' }}</span></td>
-    <td colspan="10"><span class="pill error">{{ 'ticker not in the SEC ticker map' if p.status == 'unknown_ticker' else 'no filing in ' ~ r.quarter }}</span>
+    <td colspan="10"><span class="pill error">{{ 'not in the SEC ticker map' if p.status == 'unknown_ticker' else 'no filing in ' ~ r.quarter }}</span>
       {{ p.amount_usd | usd }} not looked through</td></tr>
   {% endfor %}
 </table></div>

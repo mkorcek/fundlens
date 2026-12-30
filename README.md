@@ -5,7 +5,7 @@
 An investor who holds VOO, QQQ, VUG and VTI owns four "diversified" funds. Looked through to the
 companies inside them, 8.2% of the money sits in one company, NVIDIA, and 30.6% in the top five.
 
-FundLens shows this for any portfolio of US funds and ETFs, using the holdings every fund reports
+FundLens shows this for any portfolio of US funds and ETFs, entered by ticker, ISIN or fund name, using the holdings every fund reports
 to the SEC each quarter (Form N-PORT).
 
 **[Try the app](https://fundlens-app.streamlit.app/)**. It opens with a demo portfolio; if it is asleep, wake it with one

@@ -63,7 +63,7 @@ def test_overview_page_starts_with_the_portfolio(two_funds: LookThrough, tmp_pat
     assert list(rows) == ["AAA", "BBB", "UNK", "NOF", "Total"]  # in the CSV's order
     assert "Fund A" in rows["AAA"] and ">1,000.00<" in rows["AAA"] and "20.00%" in rows["AAA"]
     assert "30 Jun 2026" in rows["AAA"] and "looked through" in rows["AAA"]
-    assert "ticker not found" in rows["UNK"] and "no filing this quarter" in rows["NOF"]
+    assert "not in FundLens yet" in rows["UNK"] and "no filing this quarter" in rows["NOF"]
     assert ">5,000.00<" in rows["Total"] and "4 funds" in rows["Total"]
 
 

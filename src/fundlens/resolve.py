@@ -21,6 +21,7 @@ from fundlens.config import PROJECT_ROOT
 ENGINE_SQL_DIR = PROJECT_ROOT / "sql" / "engine"
 PORTFOLIO_COLUMNS = ["ticker", "amount_usd"]
 CENT = Decimal("0.01")
+MAX_ENTRY = 100  # characters of a ticker, ISIN or fund name
 TICKER_CHARS = r"[A-Za-z0-9.\-]+"  # what a ticker may consist of, however it is entered
 
 
@@ -71,8 +72,14 @@ def read_portfolio(path: Path) -> list[Position]:
         return parse_portfolio(handle.read(), path.name)
 
 
-def parse_portfolio(text: str, name: str = "portfolio") -> list[Position]:
-    """Positions from ticker,amount_usd CSV text; name is used in error messages."""
+def parse_portfolio(
+    text: str, name: str = "portfolio", tickers_only: bool = True
+) -> list[Position]:
+    """Positions from ticker,amount_usd CSV text; name is used in error messages.
+
+    With tickers_only=False the first column may also hold an ISIN or a fund name, kept as typed:
+    fundlens.fund_input turns those into tickers.
+    """
 
     class _Named:  # error messages below say "{path.name}", as they did for files
         def __init__(self, n: str) -> None:
@@ -89,10 +96,14 @@ def parse_portfolio(text: str, name: str = "portfolio") -> list[Position]:
             continue  # blank line
         if len(row) != 2:
             raise PortfolioError(f"{path.name} line {line}: expected 2 values, got {len(row)}")
-        ticker, raw_amount = row[0].strip().upper(), row[1].strip().replace(",", "")
+        ticker, raw_amount = row[0].strip(), row[1].strip().replace(",", "")
+        if tickers_only or is_ticker(ticker):
+            ticker = ticker.upper()
         if not ticker:
             raise PortfolioError(f"{path.name} line {line}: empty ticker")
-        if not is_ticker(ticker):
+        if len(ticker) > MAX_ENTRY:
+            raise PortfolioError(f"{path.name} line {line}: longer than {MAX_ENTRY} characters")
+        if tickers_only and not is_ticker(ticker):
             raise PortfolioError(
                 f"{path.name} line {line}: ticker {ticker!r} may only have letters, digits, "
                 "dots and hyphens"
@@ -114,29 +125,39 @@ def parse_portfolio(text: str, name: str = "portfolio") -> list[Position]:
     return positions
 
 
-# One fund per typed line: a ticker, then an amount, split by a comma, semicolon, tab or spaces.
-# The amount may carry a "$" and thousands commas: "VOO, $10,000.50".
-TYPED_LINE = re.compile(rf"^({TICKER_CHARS})\s*[,;\s]\s*\$?\s*([0-9][0-9,]*(?:\.[0-9]+)?)$")
+# One fund per typed line: a ticker or ISIN, then an amount, split by a comma, semicolon, tab or
+# spaces. The amount may carry a "$" and thousands commas: "VOO, $10,000.50".
+AMOUNT = r"\$?\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?)"
+TYPED_LINE = re.compile(rf"({TICKER_CHARS})\s*[,;\s]\s*{AMOUNT}")
+# A fund name has spaces itself, so its amount needs a comma, semicolon or tab before it.
+TYPED_NAME = re.compile(rf"(.+?)\s*[,;\t]\s*{AMOUNT}")
 
 
 def parse_typed_portfolio(text: str, name: str = "the text") -> list[Position]:
-    """Positions typed or pasted one per line ("VOO 10000"); a ticker,amount_usd header may lead."""
-    csv_lines = [",".join(PORTFOLIO_COLUMNS)]  # rewritten as CSV for parse_portfolio
+    """Positions typed or pasted one per line ("VOO 10000"); a ticker,amount_usd header may lead.
+
+    A line may name the fund by ISIN or name instead (see parse_portfolio, tickers_only=False).
+    """
+    out = io.StringIO()  # rewritten as CSV for parse_portfolio
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(PORTFOLIO_COLUMNS)
+    first = True
     for number, line in enumerate(text.lstrip("\ufeff").splitlines(), start=1):
         stripped = line.strip()
         is_header = re.sub(r"\s", "", stripped.lower()) == ",".join(PORTFOLIO_COLUMNS)
-        if not stripped or (is_header and len(csv_lines) == 1):
+        if not stripped or (is_header and first):
             continue
-        match = TYPED_LINE.match(stripped)
+        first = False
+        match = TYPED_LINE.fullmatch(stripped) or TYPED_NAME.fullmatch(stripped)
         if not match:
             raise PortfolioError(
-                f"{name} line {number}: expected a ticker and an amount, such as VOO 10000, "
-                f"got {stripped!r}"
+                f"{name} line {number}: expected a fund and an amount, such as VOO 10000 or "
+                f"Vanguard 500, 10000, got {stripped!r}"
             )
         if Decimal(match[2].replace(",", "")) <= 0:
             raise PortfolioError(f"{name} line {number}: amount must be positive")
-        csv_lines.append(f'{match[1]},"{match[2]}"')
-    return parse_portfolio("\n".join(csv_lines), name)
+        writer.writerow([match[1], match[2]])
+    return parse_portfolio(out.getvalue(), name, tickers_only=False)
 
 
 def resolve(session: Session, positions: list[Position], quarter: str) -> list[ResolvedPosition]:

@@ -67,9 +67,35 @@ def test_portfolio_typed_one_fund_per_line() -> None:
         Position("VTI", Decimal("2000.00")),
         Position("VUG", Decimal("300.00")),
     ]
-    with pytest.raises(PortfolioError, match="list line 2: expected a ticker and an amount"):
+    with pytest.raises(PortfolioError, match="list line 2: expected a fund and an amount"):
         parse_typed_portfolio("VOO 1\nQQQ\n", "list")
     with pytest.raises(PortfolioError, match="list line 1: amount must be positive"):
         parse_typed_portfolio("VOO 0\n", "list")
     with pytest.raises(PortfolioError, match="more than once"):
         parse_typed_portfolio("VOO 1\nvoo 2\n", "list")
+
+
+def test_typed_lines_may_name_a_fund_by_isin_or_name() -> None:
+    from fundlens.resolve import parse_typed_portfolio
+
+    typed = "zz0000000008 1,000\nVanguard 500, 10,000\nVanguard 500,10000\nMy, own fund; $5\n"
+    with pytest.raises(PortfolioError, match="more than once"):
+        parse_typed_portfolio(typed)
+    assert parse_typed_portfolio(typed.replace("500,10000", "Growth,2")) == [
+        Position("ZZ0000000008", Decimal(1000)),
+        Position("Vanguard 500", Decimal(10000)),
+        Position("Vanguard Growth", Decimal(2)),
+        Position("My, own fund", Decimal(5)),
+    ]
+
+
+def test_only_the_app_may_take_names() -> None:
+    from fundlens.resolve import parse_portfolio
+
+    text = 'ticker,amount_usd\n"Growth, Inc",5\nvoo,1\n'
+    with pytest.raises(PortfolioError, match="may only have letters"):
+        parse_portfolio(text)
+    kept = parse_portfolio(text, tickers_only=False)
+    assert [p.ticker for p in kept] == ["Growth, Inc", "VOO"]
+    with pytest.raises(PortfolioError, match="longer than 100"):
+        parse_portfolio(f"ticker,amount_usd\n{'x' * 101},5\n", tickers_only=False)
