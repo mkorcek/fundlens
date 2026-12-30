@@ -34,10 +34,16 @@ FUND_COLOURS = (
 )
 
 
-def usd(value: Decimal | float | int, cents: bool = True) -> str:
+def amount(value: Decimal | float | int, cents: bool = True) -> str:
+    """An amount without its currency, for a table whose header says "(USD)"."""
     places = 2 if cents else 0
-    text = f"${abs(value):,.{places}f}"
-    return f"-{text}" if value < 0 and round(abs(value), places) else text
+    text = f"{abs(value):,.{places}f}"
+    return f"-{text}" if value < 0 and round(abs(value), places) else text  # no "-0.00"
+
+
+def usd(value: Decimal | float | int, cents: bool = True) -> str:
+    """An amount that stands alone, in a sentence or a tile."""
+    return f"{amount(value, cents)} USD"
 
 
 def pct(value: Decimal | float | int, places: int = 2) -> str:
@@ -84,7 +90,7 @@ def environment() -> Environment:
         trim_blocks=True,
         lstrip_blocks=True,
     )
-    env.filters.update(usd=usd, pct=pct, edgar_url=edgar_url)
+    env.filters.update(amount=amount, usd=usd, pct=pct, edgar_url=edgar_url)
     return env
 
 

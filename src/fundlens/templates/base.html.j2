@@ -82,7 +82,7 @@
 <main>
   {% block heading %}{% endblock %}
   <div class="asof">
-    Portfolio <b>{{ r.total_usd | usd }}</b> in {{ r.positions | length }} funds ·
+    <b>All amounts in USD</b> · Portfolio <b>{{ r.total_usd | usd }}</b> in {{ r.positions | length }} funds ·
     SEC N-PORT data set <b>{{ r.quarter }}</b> · holdings as of:
     {% for f in r.funds %}
     <span class="fund"><span class="dot" style="background: {{ fund_colour[f.ticker] }}"></span><b>{{ f.ticker }}</b> {{ f.position.filing.report_date.strftime('%d %b %Y') }}</span>

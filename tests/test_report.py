@@ -4,14 +4,15 @@ from decimal import Decimal
 from pathlib import Path
 
 from fundlens.engine import KeyConflict, LookThrough
-from fundlens.report import REPORTS, edgar_url, pct, usd, write_reports
+from fundlens.report import REPORTS, amount, edgar_url, pct, usd, write_reports
 
 
 def test_number_formats() -> None:
-    assert usd(Decimal("1637.254")) == "$1,637.25"
-    assert usd(Decimal("-41.03")) == "-$41.03"
-    assert usd(Decimal("-0.001")) == "$0.00"  # no "-$0.00"
-    assert usd(Decimal("1671231561960.4"), cents=False) == "$1,671,231,561,960"
+    assert usd(Decimal("1637.254")) == "1,637.25 USD"
+    assert usd(Decimal("-41.03")) == "-41.03 USD"
+    assert usd(Decimal("-0.001")) == "0.00 USD"  # no "-0.00"
+    assert usd(Decimal("1671231561960.4"), cents=False) == "1,671,231,561,960 USD"
+    assert amount(Decimal("-1637.254")) == "-1,637.25"  # for tables: the header has the currency
     assert pct(Decimal("8.18625")) == "8.19%"
     assert pct(Decimal("-0.0019")) == "0.00%"
     assert pct(88.16, 1) == "88.2%"
@@ -30,6 +31,8 @@ def test_reports_are_written_self_contained_and_escaped(
     assert [p.name for p in written] == [f"{name}.html" for name in REPORTS]
     pages = {p.stem: p.read_text() for p in written}
     for name, html in pages.items():
+        assert "All amounts in USD" in html, name
+        assert not re.search(r"\$\s*[0-9]", html), name  # the currency is not on every number
         # nothing is loaded from elsewhere: no external scripts, styles, images or fonts
         assert not re.search(r"<(script|link|img)[^>]+(src|href)=", html), name
         assert "url(" not in html, name
@@ -42,8 +45,8 @@ def test_reports_are_written_self_contained_and_escaped(
     assert "Your portfolio" in pages["index"] and "Your portfolio" not in pages["exposure"]
     exposure = pages["exposure"]
     assert "Y &amp; Sons &lt;Ltd&gt;" in exposure and "<Ltd>" not in exposure
-    assert "$1,100.00" in exposure and "22.00%" in exposure  # X Corp
-    assert "-$" not in exposure.split("Net other assets", 1)[1].split("</tr>", 1)[0]  # +$85
+    assert ">1,100.00<" in exposure and "22.00%" in exposure  # X Corp
+    assert ">-" not in exposure.split("Net other assets", 1)[1].split("</tr>", 1)[0]  # +85
     overlap = pages["overlap"]
     assert "20.0%" in overlap and "1 shared" in overlap
     quality = pages["data_quality"]
@@ -58,10 +61,10 @@ def test_overview_page_starts_with_the_portfolio(two_funds: LookThrough, tmp_pat
     table = overview.split("Your portfolio", 1)[1].split("</table>", 1)[0]
     rows = {r.split("<b>", 1)[1].split("</b>", 1)[0]: r for r in table.split("<tr>")[2:]}
     assert list(rows) == ["AAA", "BBB", "UNK", "NOF", "Total"]  # in the CSV's order
-    assert "Fund A" in rows["AAA"] and "$1,000.00" in rows["AAA"] and "20.00%" in rows["AAA"]
+    assert "Fund A" in rows["AAA"] and ">1,000.00<" in rows["AAA"] and "20.00%" in rows["AAA"]
     assert "30 Jun 2026" in rows["AAA"] and "looked through" in rows["AAA"]
     assert "ticker not found" in rows["UNK"] and "no filing this quarter" in rows["NOF"]
-    assert "$5,000.00" in rows["Total"] and "4 funds" in rows["Total"]
+    assert ">5,000.00<" in rows["Total"] and "4 funds" in rows["Total"]
 
 
 def test_reports_are_light_unless_the_app_asks_for_dark(
@@ -81,4 +84,4 @@ def test_reports_show_no_cusip_prefix(two_funds: LookThrough, tmp_path: Path) ->
     assert not any("123ABC" in html for html in pages.values())
     assert "no LEI (CUSIP match)</td>" in pages["exposure"]
     row = pages["data_quality"].split("<td>Split Co</td>", 1)[1].split("</tr>", 1)[0]
-    assert "73%" in row and "$20.00" in row and "AAA, BBB" in row
+    assert "73%" in row and ">20.00<" in row and "AAA, BBB" in row

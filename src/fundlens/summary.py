@@ -2,16 +2,10 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
-
 from fundlens.engine import LookThrough
-from fundlens.report import pct, usd
+from fundlens.report import amount, pct, usd
 
 TOP_ISSUERS = 10
-
-
-def _usd(value: Decimal) -> str:
-    return usd(value)
 
 
 def _table(header: list[str], rows: list[list[str]], right: set[int]) -> list[str]:
@@ -28,7 +22,7 @@ def _table(header: list[str], rows: list[list[str]], right: set[int]) -> list[st
 
 def format_summary(result: LookThrough) -> str:
     out = [
-        f"Portfolio {_usd(result.total_usd)} in {len(result.positions)} funds, "
+        f"Portfolio {usd(result.total_usd)} in {len(result.positions)} funds, "
         f"N-PORT {result.quarter}",
         "",
         "Funds",
@@ -38,7 +32,7 @@ def format_summary(result: LookThrough) -> str:
         [
             [
                 f.ticker,
-                _usd(f.position.amount_usd),
+                amount(f.position.amount_usd),
                 f.position.series_id or "",
                 f"{f.position.filing.report_date:%d %b %Y}",
                 f"{f.holding_rows:,}",
@@ -52,7 +46,7 @@ def format_summary(result: LookThrough) -> str:
     out += ["", "Buckets"]
     out += _table(
         ["bucket", "USD", "% of portfolio"],
-        [[b.bucket, _usd(b.usd), pct(b.pct_of_portfolio)] for b in result.buckets],
+        [[b.bucket, amount(b.usd), pct(b.pct_of_portfolio)] for b in result.buckets],
         right={1, 2},
     )
     tickers = [f.ticker for f in result.funds]
@@ -63,7 +57,7 @@ def format_summary(result: LookThrough) -> str:
             [
                 str(i),
                 x.issuer_name,
-                _usd(x.usd),
+                amount(x.usd),
                 f"{x.pct_of_portfolio:.2f}",
                 *(f"{x.by_fund[t]:,.2f}" if t in x.by_fund else "" for t in tickers),
             ]

@@ -23,15 +23,15 @@
 
 <h2>Where the money sits</h2>
 <div class="table-wrap"><table>
-  <tr><th>Bucket</th><th class="n">USD</th><th class="n">% of portfolio</th><th style="width: 40%"></th></tr>
+  <tr><th>Bucket</th><th class="n">Amount (USD)</th><th class="n">% of portfolio</th><th style="width: 40%"></th></tr>
   {% set labels = {'equity': 'Equities (common and preferred, long)', 'cash': 'Cash and money-market vehicles (STIV)',
                    'derivative': 'Derivatives (futures, swaps, options, warrants, forwards)', 'other': 'Other assets (bonds, short positions, unclassified)',
                    'net other assets': 'Net other assets and liabilities', 'not looked through': 'Not looked through (unknown ticker or no filing)'} %}
   {% for b in r.buckets %}
-  <tr><td>{{ labels.get(b.bucket, b.bucket) }}</td><td class="n">{{ b.usd | usd }}</td><td class="n">{{ b.pct_of_portfolio | pct }}</td>
+  <tr><td>{{ labels.get(b.bucket, b.bucket) }}</td><td class="n">{{ b.usd | amount }}</td><td class="n">{{ b.pct_of_portfolio | pct }}</td>
     <td>{% if b.usd > 0 %}<div class="bar" style="width: {{ '%.2f' | format(b.pct_of_portfolio) }}%"></div>{% endif %}</td></tr>
   {% endfor %}
-  <tr><td><b>Total</b></td><td class="n"><b>{{ r.total_usd | usd }}</b></td><td class="n"><b>100.00%</b></td><td></td></tr>
+  <tr><td><b>Total</b></td><td class="n"><b>{{ r.total_usd | amount }}</b></td><td class="n"><b>100.00%</b></td><td></td></tr>
 </table></div>
 <p class="muted">Funds report holdings worth slightly more than 100% of net assets because cash
   collateral from securities lending is also owed back; "net other assets" offsets that, so the
@@ -40,12 +40,12 @@
 <h2>Top {{ top | length }} companies</h2>
 <p class="legend">{% for f in r.funds %}<span><span class="dot" style="background: {{ fund_colour[f.ticker] }}"></span>{{ f.ticker }}</span>{% endfor %}</p>
 <div class="table-wrap"><table>
-  <tr><th class="n">#</th><th>Company</th><th class="n">USD</th><th class="n">% of portfolio</th><th style="width: 34%">Contribution by fund</th></tr>
+  <tr><th class="n">#</th><th>Company</th><th class="n">Amount (USD)</th><th class="n">% of portfolio</th><th style="width: 34%">Contribution by fund</th></tr>
   {% for x in top %}
   <tr>
     <td class="n muted">{{ loop.index }}</td>
     <td>{{ x.issuer_name }}</td>
-    <td class="n">{{ x.usd | usd }}</td>
+    <td class="n">{{ x.usd | amount }}</td>
     <td class="n">{{ x.pct_of_portfolio | pct }}</td>
     <td><div class="stack" style="width: {{ '%.1f' | format(x.usd / top_max * 100) }}%">
       {% for f in r.funds if f.ticker in x.by_fund %}{% set v = x.by_fund[f.ticker] %}<div style="width: {{ '%.2f' | format(v / x.usd * 100) }}%; background: {{ fund_colour[f.ticker] }}" title="{{ f.ticker }} {{ v | usd }}"></div>{% endfor %}
@@ -58,13 +58,13 @@
 <input class="filter" id="filter" type="search" placeholder="Filter by company or identifier…" aria-label="Filter companies">
 <span class="muted" id="count"></span>
 <div class="table-wrap" style="max-height: 620px"><table id="all">
-  <thead><tr><th class="n">#</th><th>Company</th><th>Issuer key</th><th class="n">USD</th><th class="n">%</th>
+  <thead><tr><th class="n">#</th><th>Company</th><th>Issuer key</th><th class="n">Amount (USD)</th><th class="n">%</th>
     {% for f in r.funds %}<th class="n">{{ f.ticker }}</th>{% endfor %}</tr></thead>
   <tbody>
   {% for x in r.issuers %}
   <tr><td class="n muted">{{ loop.index }}</td><td>{{ x.issuer_name }}</td><td class="key">{{ x.public_key }}</td>
-    <td class="n">{{ x.usd | usd }}</td><td class="n">{{ x.pct_of_portfolio | pct(3) }}</td>
-    {% for f in r.funds %}<td class="n">{{ (x.by_fund[f.ticker] | usd) if f.ticker in x.by_fund else '' }}</td>{% endfor %}</tr>
+    <td class="n">{{ x.usd | amount }}</td><td class="n">{{ x.pct_of_portfolio | pct(3) }}</td>
+    {% for f in r.funds %}<td class="n">{{ (x.by_fund[f.ticker] | amount) if f.ticker in x.by_fund else '' }}</td>{% endfor %}</tr>
   {% endfor %}
   </tbody>
 </table></div>

@@ -15,7 +15,7 @@ import pandas as pd
 import streamlit as st
 
 from fundlens.engine import IssuerExposure, LookThrough
-from fundlens.report import fund_colours, pct, usd
+from fundlens.report import amount, fund_colours, pct, usd
 from fundlens.resolve import ResolvedPosition, is_ticker
 from fundlens.whatif import (
     CENT,
@@ -53,9 +53,13 @@ TABLE_CSS = """<style>
 </style>"""
 
 
+def signed_amount(value: Decimal) -> str:
+    text = amount(value)
+    return f"+{text}" if value > 0 and text != "0.00" else text
+
+
 def signed_usd(value: Decimal) -> str:
-    text = usd(value)
-    return f"+{text}" if value > 0 and text != "$0.00" else text
+    return f"{signed_amount(value)} USD"
 
 
 def signed_pct(value: Decimal) -> str:
@@ -160,7 +164,7 @@ def limits_view(result: LookThrough) -> None:
                 [
                     ("Company", ""),
                     ("Now", "n"),
-                    ("Over by", "n"),
+                    ("Over by (USD)", "n"),
                     ("Most through", ""),
                     ("Through funds", "bars"),
                 ],
@@ -185,7 +189,7 @@ def limit_row(issuer: IssuerExposure, over: Decimal, colours: dict[str, str]) ->
     return (
         escape(issuer.issuer_name),
         pct(issuer.pct_of_portfolio),
-        usd(over),
+        amount(over),
         f"{escape(top)} ({pct(top_usd / issuer.usd * 100, 0)})",
         bar(parts, issuer.usd),
     )
@@ -224,19 +228,22 @@ def price_view(result: LookThrough) -> None:
         money, after = st.columns(2)
         money.metric(
             "Effect on your portfolio",
-            f"{signed_usd(effect.effect_usd)} ({signed_pct(effect.effect_pct)})",
+            signed_usd(effect.effect_usd),
+            signed_pct(effect.effect_pct),  # below the amount, so a large one is not cut off
+            delta_color="off",
+            delta_arrow="off",
             border=True,
         )
-        after.metric("Portfolio after", usd(effect.total_after), border=True)
+        after.metric("Portfolio after", usd(effect.total_after), border=True, height="stretch")
         largest = max(abs(f.effect_usd) for f in effect.by_fund)
         colour = FALL if change < 0 else RISE
         show_table(
-            [("Through fund", ""), ("Held now", "n"), ("Effect", "n"), ("", "bars")],
+            [("Through fund", ""), ("Held now (USD)", "n"), ("Effect (USD)", "n"), ("", "bars")],
             [
                 (
                     f"<b>{escape(f.ticker)}</b>",
-                    usd(f.held_usd),
-                    signed_usd(f.effect_usd),
+                    amount(f.held_usd),
+                    signed_amount(f.effect_usd),
                     bar([(abs(f.effect_usd), colour, signed_usd(f.effect_usd))], largest),
                 )
                 for f in effect.by_fund
@@ -293,9 +300,9 @@ def scenario_editor(result: LookThrough, run_id: str) -> pd.DataFrame:
         disabled=["now"],
         column_config={
             "ticker": st.column_config.TextColumn("Ticker", max_chars=10),
-            "now": st.column_config.NumberColumn("Now", default=0.0, format="dollar"),
+            "now": st.column_config.NumberColumn("Now (USD)", default=0.0, format="accounting"),
             "scenario": st.column_config.NumberColumn(
-                "Scenario", min_value=0, default=0.0, format="dollar"
+                "Scenario (USD)", min_value=0, default=0.0, format="accounting"
             ),
         },
     )
@@ -309,9 +316,9 @@ def scenario_editor(result: LookThrough, run_id: str) -> pd.DataFrame:
 def scenario_amounts(rows: pd.DataFrame, max_funds: int | None = None) -> dict[str, Decimal]:
     """Ticker -> USD from the table's rows; an empty amount counts as 0, a blank row is skipped."""
     amounts: dict[str, Decimal] = {}
-    for ticker, amount in zip(rows["ticker"], rows["scenario"], strict=True):
+    for ticker, typed in zip(rows["ticker"], rows["scenario"], strict=True):
         name = "" if pd.isna(ticker) else str(ticker).strip().upper()
-        value = Decimal(0) if pd.isna(amount) else Decimal(str(amount)).quantize(CENT)
+        value = Decimal(0) if pd.isna(typed) else Decimal(str(typed)).quantize(CENT)
         if not name:
             if value:
                 raise ValueError(f"The row with {usd(value)} needs a ticker.")
@@ -400,13 +407,13 @@ def scenario_results(
     if order == "Largest changes":
         changes = sorted(changes, key=lambda c: (-abs(c.change_usd), c.issuer_key))
     show_table(
-        [("Company", ""), ("Before", "n"), ("After", "n"), ("Change in money", "n")],
+        [("Company", ""), ("Before", "n"), ("After", "n"), ("Change (USD)", "n")],
         [
             (
                 escape(c.issuer_name),
                 share(c.before_pct, limit_before),
                 share(c.after_pct, limit_after),
-                signed_usd(c.change_usd),
+                signed_amount(c.change_usd),
             )
             for c in changes[:SCENARIO_ROWS]
         ],

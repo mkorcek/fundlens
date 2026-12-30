@@ -39,7 +39,7 @@ from fundlens.cli import parse_config  # noqa: E402
 from fundlens.column_lineage import write_column_lineage  # noqa: E402
 from fundlens.engine import look_through, look_up_fund  # noqa: E402
 from fundlens.published import download  # noqa: E402
-from fundlens.report import write_reports  # noqa: E402
+from fundlens.report import usd, write_reports  # noqa: E402
 from fundlens.resolve import (  # noqa: E402
     PortfolioError,
     Position,
@@ -355,7 +355,7 @@ with left:
         column_config={
             "ticker": st.column_config.TextColumn("Ticker", required=True, max_chars=10),
             "amount_usd": st.column_config.NumberColumn(
-                "Amount (USD)", required=True, min_value=0.01, format="dollar"
+                "Amount (USD)", required=True, min_value=0.01, format="accounting"
             ),
         },
     )
@@ -424,7 +424,7 @@ if done := st.session_state.get("run"):
     looked = [p for p in result.positions if p.status == "ok"]
     st.subheader("3. Results")
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Portfolio", f"${result.total_usd:,.2f}")
+    m1.metric("Portfolio", usd(result.total_usd))
     m2.metric("Funds looked through", f"{len(looked)} of {len(result.positions)}")
     m3.metric("Companies", f"{len(result.issuers):,}")
     dates = sorted({p.filing.report_date for p in looked if p.filing})
@@ -438,7 +438,7 @@ if done := st.session_state.get("run"):
     results(done)
 
 st.divider()
-st.caption(
-    f"Environment: {config.env} ({config.backend}). Data: SEC Form N-PORT data sets. "
-    "Not investment advice."
-)
+data_set = f", {quarter[:4]} {quarter[4:].upper()}" if quarter else ""  # "2026q3": "2026 Q3"
+# Which database a developer is looking at; it means nothing to a visitor of the public app.
+where = "" if config.data_url else f" Environment: {config.env} ({config.backend})."
+st.caption(f"Data: SEC N-PORT filings{data_set}. Not investment advice.{where}")

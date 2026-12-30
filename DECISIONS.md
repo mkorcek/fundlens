@@ -370,3 +370,10 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
   funds, one look-through at a time, and short-lived results of closed tabs. Measured under a cap of
   690 MB, the host's stated minimum: two visitors with the 10 broadest funds each peak at about
   640 MB, ten visitors with the demo portfolio at about 440 MB. Two with 20 such funds crashed it.
+
+## 27. The currency is shown once (2026-12-30)
+- **No "$" on every number** (Martin). Each report says "All amounts in USD" at the top, table
+  headers say "(USD)", and an amount that stands alone reads "1,637.25 USD". "USD" is also clearer
+  than "$", which several currencies use. A typed list may still contain "$".
+- **The app's footer names the data** ("SEC N-PORT filings, 2026 Q3") instead of the environment.
+  Outside the public app the environment still follows, for the developer.
