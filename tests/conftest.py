@@ -1,6 +1,7 @@
 """Shared fixtures."""
 
 from decimal import Decimal
+from pathlib import Path
 
 import duckdb
 import pytest
@@ -27,7 +28,7 @@ WEIGHTS = [  # series, issuer_key, issuer_name, bucket, weight %
 
 
 @pytest.fixture(scope="session")
-def two_funds(tmp_path_factory: pytest.TempPathFactory) -> LookThrough:
+def two_funds_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
     path = tmp_path_factory.mktemp("engine") / "nport.duckdb"
     with duckdb.connect(str(path)) as con:
         con.execute("create schema gold; create schema ref")
@@ -63,10 +64,15 @@ def two_funds(tmp_path_factory: pytest.TempPathFactory) -> LookThrough:
             "'999999' as cusip6, 2 as lei_count, 10 as prefix_rows, 'L1' as top_lei, "
             "6 as top_lei_rows, null as lei"
         )
+    return path
+
+
+@pytest.fixture(scope="session")
+def two_funds(two_funds_db: Path) -> LookThrough:
     portfolio = [
         Position("AAA", Decimal("1000.00")),
         Position("BBB", Decimal("3000.00")),
         Position("UNK", Decimal("500.00")),
         Position("NOF", Decimal("500.00")),
     ]
-    return look_through(path, portfolio, "2026q3")
+    return look_through(two_funds_db, portfolio, "2026q3")

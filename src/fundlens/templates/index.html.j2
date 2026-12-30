@@ -10,7 +10,7 @@
 <div class="table-wrap"><table class="compact">
   <tr><th>Ticker</th><th>Fund (name in the SEC filing)</th><th class="n">Amount (USD)</th><th class="n">% of portfolio</th>
     <th>Holdings as of</th><th>Status</th></tr>
-  {% set status_label = {'ok': 'looked through', 'unknown_ticker': 'ticker not found', 'no_filing': 'no filing this quarter'} %}
+  {% set status_label = {'ok': 'looked through', 'unknown_ticker': 'not in FundLens yet', 'no_filing': 'no filing this quarter'} %}
   {% for p in r.positions %}
   <tr>
     <td>{% if p.ticker in fund_colour %}<span class="dot" style="background: {{ fund_colour[p.ticker] }}"></span>{% endif %}<b>{{ p.ticker }}</b></td>

@@ -26,7 +26,7 @@
   <tr><th>Bucket</th><th class="n">Amount (USD)</th><th class="n">% of portfolio</th><th style="width: 40%"></th></tr>
   {% set labels = {'equity': 'Equities (common and preferred, long)', 'cash': 'Cash and money-market vehicles (STIV)',
                    'derivative': 'Derivatives (futures, swaps, options, warrants, forwards)', 'other': 'Other assets (bonds, short positions, unclassified)',
-                   'net other assets': 'Net other assets and liabilities', 'not looked through': 'Not looked through (unknown ticker or no filing)'} %}
+                   'net other assets': 'Net other assets and liabilities', 'not looked through': 'Not looked through (not in FundLens yet, or no filing)'} %}
   {% for b in r.buckets %}
   <tr><td>{{ labels.get(b.bucket, b.bucket) }}</td><td class="n">{{ b.usd | amount }}</td><td class="n">{{ b.pct_of_portfolio | pct }}</td>
     <td>{% if b.usd > 0 %}<div class="bar" style="width: {{ '%.2f' | format(b.pct_of_portfolio) }}%"></div>{% endif %}</td></tr>

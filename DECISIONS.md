@@ -377,3 +377,27 @@ Carried over from `CLAUDE.md`; change only with Martin's agreement.
   than "$", which several currencies use. A typed list may still contain "$".
 - **The app's footer names the data** ("SEC N-PORT filings, 2026 Q3") instead of the environment.
   Outside the public app the environment still follows, for the developer.
+
+## 28. A fund by ticker, ISIN or name (2026-12-30)
+- **One field, and everything ends as a ticker** (`fund_input.py`). The look-through, the reports and
+  the data file are unchanged, so a portfolio of tickers gives the same results as before. The
+  command line still takes tickers only.
+- **A ticker always wins and is certain.** One to five capitals that we do not know are treated as
+  an unknown ticker, not as a name to guess from (SPY, for one, is not in the SEC's list).
+- **A name is only a suggestion**, confirmed with Yes or No. The score is the share of words two
+  names have in common, without words such as "fund" and "ETF". "S&P" is ignored too: the fund sold
+  as "Vanguard S&P 500 ETF" files as "Vanguard 500 Index Fund". After No, the next best is offered,
+  three at most. A fund with several share classes is suggested as its ETF.
+- **An ISIN needs a look-up**, because the SEC data has ISINs only for what funds hold. OpenFIGI
+  gives the US ticker, which is then in our list or not. A ticker counts only for an ISIN that
+  starts with US: abroad, the same letters can be another fund. Tried on six US funds, all found.
+  The app sends the ISIN only, and remembers the answer until it restarts.
+- **A fund we do not have stays in the portfolio** as "not in FundLens yet": the rest is looked
+  through, and its amount counts in the total.
+- **The table shows the funds and one empty row** (Martin). While a row is being typed the number of
+  rows is fixed: only then does Streamlit keep the values and the cursor when "Found as" changes. A
+  finished row brings the next empty one, and a cleared row disappears.
+- **The page shows the table and Run** (Martin: all options at once was messy). Pasting, uploading,
+  the demo, clearing and downloading are in one window, together with the help. The quarter is only
+  a choice when there is more than one. The Yes and No columns stay visible: showing them only for
+  a question made Streamlit drop what was just typed.
